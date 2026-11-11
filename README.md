@@ -73,7 +73,7 @@
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | 实现切片 M1–M8：交付项、验收与依赖顺序 |
 | [`spec/`](spec/README.md) | 行为规格条目（代码里的 `SPEC:` 标签指向这里） |
 | [`contract/contract.json`](contract/contract.json) | 契约单一来源：主体与角色、scopes、端点、枚举、禁止字段与退役取值 |
-| [`fixtures/`](fixtures/) | 决策表与行为夹具：`COMMIT` / `DAY` / `PROFILE` / `ASK` / `PACK` / `ONBOARD` / `LAYER` / `SENSE` 每条至少一条断言（当前 706 通过、0 失败、**未支持 0**：每条断言都在真的跑） |
+| [`fixtures/`](fixtures/) | 决策表与行为夹具：`COMMIT` / `DAY` / `PROFILE` / `ASK` / `PACK` / `ONBOARD` / `LAYER` / `SENSE` 每条至少一条断言（当前 787 通过、0 失败、**未支持 0**：每条断言都在真的跑） |
 | [`tools/check-contract-refs.sh`](tools/check-contract-refs.sh) | 契约与夹具的引用完整性门：规格 id、锚点、禁止字段、事件枚举（数据侧） |
 | [`docs/facts/PROBES.md`](docs/facts/PROBES.md) | F12 / F13 的实测协议与跑法：一条命令跑 20 次并落样本；判据是画面不是状态字段（D44）；仿真与估计值不得抬默认档（D43）。F12 已在 2026-11-09 于一台 Android 9 电视与一台 Android 7.1.1 手机上跑通，四行样本均 0/20 |
 | [`tools/probe-gate.sh`](tools/probe-gate.sh) | 实测数据一致性门：样本 ↔ 门槛常量 ↔ `DEVICES.md` 措辞，三者不一致即红 |
@@ -88,11 +88,17 @@
 
 ## 状态
 
-重写进行中：契约与夹具已入库（M1.1 / M1.2 的数据部分），代码尚未开始。现阶段**私域**：不分发、
-没有公开下载与托管服务、没有第三方统计。将来是否公开是独立决策，条件见
+**电视端 1.0：能验的四条都绿了**（设备内算结论、设备内记事件流、措辞由内核与契约给、设备测试自动跑，D80）：
+契约与夹具已入库，`core/` 的 Kotlin 内核与 `device/android/` 的原生壳层已装到两台真机上跑
+（8 步判定 + 14 道设备自检，两台全绿），**但界面那一面只有那一屏只读的**，面板 12 页的界面按 D80 推到 2.0。
+现阶段**私域**：不分发、没有公开下载与托管服务、没有第三方统计。将来是否公开是独立决策，条件见
 [`docs/DECISIONS.md`](docs/DECISIONS.md) 的 D29 / D30。
 
-代码采用 Apache-2.0（见 `LICENSE`），第三方与内容许可见 `THIRD_PARTY_NOTICES.md`；许可选择与是否
-公开无关。实现切片见 [`docs/ROADMAP.md`](docs/ROADMAP.md)，当前进度是文档与规格基线。
+装机真实形状（国内）：**先在那台电视的设置里打开 adb 才能装任何第三方 app**——这一关是产品的一部分，
+装机单第一条就是它（D91、`docs/ONBOARDING.md §2b`）。
 
-> Kotlin 内核对齐：`sh tools/build-core.sh && ruby tools/align-core.rb`——当前 40 处不一致，见 `docs/ROADMAP.md` 的 M2。
+代码采用 Apache-2.0（见 `LICENSE`），第三方与内容许可见 `THIRD_PARTY_NOTICES.md`；许可选择与是否
+公开无关。实现切片见 [`docs/ROADMAP.md`](docs/ROADMAP.md)。
+
+> Kotlin 内核对齐：`sh tools/build-core.sh && ruby tools/align-core.rb`——**已归零**（319 个 case × 13 个字段
+> 逐位相同、首启每一屏逐字相同），并已进 `tools/check-fixtures.sh` 当常设门（M2 已过，反证过）。
