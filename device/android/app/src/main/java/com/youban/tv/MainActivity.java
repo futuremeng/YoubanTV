@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     static final String PROBE_NAME = "youban-probe.json";
     static final String OVERLAY_NAME = "youban-overlay.json";
     /** 这台设备指定的那一个应用（ONBOARD-12）：缩起之后拉起它一次；空就是没指定。 */
+    static final String WATCH_NAME = "youban-watch-settle.json";
     static final String AUTOLAUNCH_NAME = "youban-autolaunch.txt";
     /** 启动形态的自证：这一轮缩没缩、隔了多少毫秒、那一个应用拉起成没成（LAYER-14、设备自检第 11 道）。 */
     static final String STARTUP_NAME = "youban-startup.json";
@@ -94,6 +95,9 @@ public class MainActivity extends Activity {
         // 这条不只是礼貌——前台计时看的是「现在前面是什么」（AUTO-11），自己占着全屏就看不见要计时的东西。
         fromLauncher = getIntent() != null && Intent.ACTION_MAIN.equals(getIntent().getAction());
         coldStartAt = android.os.SystemClock.elapsedRealtime();
+        // 这里不清交接那一份：从那一台应用回到这一屏时，上一个实例已经被 maybeHandBack 收尾了，
+        // 回来就是一次新的 onCreate——在这儿清就把要结算的那一段擦掉了（两台真机上 watchsettle 就是这么红的）。
+        // 结算只在 onResume 那一处做，且先于任何新的交出（settleHandoff）。
         setContentView(R.layout.status);
         useBundledContract();
         useDeviceCjkFont();
@@ -177,11 +181,58 @@ public class MainActivity extends Activity {
                 return false;
             }
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // 落在文件里，不落字段：在那一边待着的时候我们这个进程可能被收回，
+            // 回来时是新一个实例——字段就是空的，那一段就悄悄没了。
+            writeText(path(this, HANDOFF_NAME, true),
+                    String.valueOf(android.os.SystemClock.elapsedRealtime()));
             startActivity(it);
             return true;
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * 从我们这儿打开那一个 app，到回到这一屏——中间那一段就是这一台设备记账用的观看时长。
+     * 为什么要这一条：电视端的 WATCHED 今天只能从 adb 的广播打进来（StateReceiver），
+     * 设备自己不动，就拿不到「看过多久」这一件事；而音轨那两条读数在这台电视上量不出来
+     * （自己放一段音，应用侧 23 次里 1 次、adb 侧 22 次里 0 次，facts/DEVICES.md#F40），
+     * 拿它当判据就是猜。前台交接是这台设备上唯一一条我们自己算得出的事实。
+     * 口径要如实说：不经过这一屏打开的那一段，账上没有——这条也进只读那一屏（契约 deviceWatch）。
+     * 不用前台服务、不在后台轮询（D25、F25），也不猜：回到前台才结算，用单调钟（DAY-07 那一家）。
+     */
+    static final String HANDOFF_NAME = "youban-handoff.txt";
+
+    /**
+     * 把这一处摆回没交出去的样子。只在结算之后调：交出去那一段结算过一次就不该再算第二遍，
+     * 而**回到这一屏这一刻不清**——那一段还没结算（onCreate/onNewIntent 那两处各有一句说明）。
+     */
+    private void clearHandoff() {
+        writeText(path(this, HANDOFF_NAME, true), "");
+    }
+
+    private void settleHandoff() {
+        String stamp = readOneLine(HANDOFF_NAME);
+        if (stamp == null) {
+            return;
+        }
+        clearHandoff();
+        long ms;
+        try {
+            ms = android.os.SystemClock.elapsedRealtime() - Long.parseLong(stamp);
+        } catch (NumberFormatException e) {
+            return; // 那份读不出数字就当没交出去过：不许猜一段时长出来
+        }
+        if (ms <= 0L) {
+            return;
+        }
+        append(path(this, EVENTS_NAME, true),
+                "{\"kind\":\"WATCHED\",\"profile\":\"\",\"ms\":" + ms
+                + ",\"monoMs\":" + android.os.SystemClock.elapsedRealtime()
+                + ",\"actor\":\"device:handoff\"}\n");
+        write(path(this, WATCH_NAME, true),
+                "{\"ms\":" + ms + ",\"how\":\"handoff\"}\n");
+        render();
     }
 
     private String readOneLine(String name) {
@@ -209,6 +260,7 @@ public class MainActivity extends Activity {
         coldStartAt = android.os.SystemClock.elapsedRealtime();
         if (launcher && sentence != null) {
             fromLauncher = true;
+            // 同上：人主动回到这一屏，正是结算那一段的时候，不在这里清（见 onCreate 那一条）。
             render();
             sentence.post(new Runnable() {
                 @Override
@@ -222,6 +274,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        settleHandoff();
         IntentFilter f = new IntentFilter(StateReceiver.ACTION);
         try {
             registerReceiver(stateReceiver, f);
@@ -529,6 +582,55 @@ public class MainActivity extends Activity {
      * 之前直接写 /sdcard/Download：API 28 上没声明存储权限就是写不进去，按键像没被接到一样
      * ——这条是实测踩出来的（facts/DEVICES.md#F17）。公共目录只作兜底。
      */
+    /**
+     * 只给量具用的那一条：设备上每秒读一次「这台现在有没有在放声音」，一行一条写进
+     * youban-watch.jsonl（单调钟 + 布尔），探针脚本再拿 adb 那一侧的读数与它对采（F40）。
+     * 它不写事件账、不参与判定、不上屏——1.0 要不要用这条读数当「在看」的判据还没定，
+     * 这一条只是眼睛：先有样本，再谈默认（F12 那条规矩）。
+     */
+    private static android.os.Handler watchTick;
+    private static int watchOn;
+    private static long watchMono0;
+
+    static void watchProbe(final Context c, final boolean on) {
+        if (!on) {
+            if (watchTick != null) {
+                watchTick.removeCallbacksAndMessages(null);
+            }
+            watchOn = 0; // 不归零的话，下一次 on 会被「已经在采」挡回去，读到的还是上一轮的旧文件
+            return;
+        }
+        if (watchOn == 1) {
+            return;
+        }
+        watchOn = 1;
+        watchMono0 = android.os.SystemClock.elapsedRealtime();
+        write(path(c, "youban-watch.jsonl", true), "");
+        final android.media.AudioManager am =
+                (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        watchTick = new android.os.Handler(android.os.Looper.getMainLooper());
+        watchTick.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                boolean active = am != null && am.isMusicActive();
+                long mono = android.os.SystemClock.elapsedRealtime() - watchMono0;
+                append(path(c, "youban-watch.jsonl", true),
+                        "{\"mono\":" + mono + ",\"active\":" + (active ? "true" : "false") + "}\n");
+                watchTick.postDelayed(this, 1000L);
+            }
+        }, 0L);
+    }
+
+    /** 自己放一段音：验「这条读数会不会跟着动」——仪器通不通，与「看片时成不成立」是两件事。 */
+    static void tone(Context c) {
+        try {
+            new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 90)
+                    .startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 12000);
+        } catch (RuntimeException e) {
+            // 放不出来也只是量具不通，不影响屏上任何东西。
+        }
+    }
+
     static String path(Context c, String name, boolean forWrite) {
         java.io.File dir = c.getExternalFilesDir(null);
         if (dir != null) {

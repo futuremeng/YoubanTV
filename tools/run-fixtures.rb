@@ -24,6 +24,7 @@ require 'report'
 require 'panel'
 require 'startup'
 require 'content'
+require 'watch'
 require 'pet'
 require 'pack'
 
@@ -121,6 +122,9 @@ class World
     @self_grade = given['selfGrade']
     @sessions = given['sessions'] || []
     @used << 'sessions' if given.key?('sessions')
+    # 这一段是从哪儿来的（DAY-11、D89）：来路只在这里递，算不算由契约 deviceWatch.via 那张表答。
+    @watch_via = given.dig('watch', 'watchVia')
+    @used << 'watch' if given.key?('watch')
     @update_available = given['updateAvailable']
     @used << 'updateAvailable' if given.key?('updateAvailable')
     @used << 'selfGrade' if given.key?('selfGrade')
@@ -906,6 +910,10 @@ class World
       'watchedRecorded' => @ledger.events.any? { |e| e.kind == 'WATCHED' },
       # 各设备各一行：这台的那行是判定用的数，另一台那行只是列出来（DAY-10）。
       'watchedPerDevice' => @ledger.by_device(@profile),
+      # 这一台的账这一段从哪儿来（DAY-11、D89）：只由契约 deviceWatch 那一处答；本轮没给来路就报未支持。
+      'watchSource' => @watch_via ? Core::Watch.source(@watch_via) : nil,
+      'watchClock' => @watch_via ? Core::Watch.clock : nil,
+      'watchNeverCounted' => Core::Watch.never_counted,
       # 手机与电视的直连只为体感与视觉两件事（SENSE-06、D77）：这几项只由契约 link 那一处答。
       # 「这段时间的账」那一页（REPORT-01..04、D78）：三条开关与那批词都由契约 report 那一处答。
       # 面板那 12 页的可用性只在 panel.availability 那一处答（PANEL-02、D80）。
@@ -1540,6 +1548,13 @@ class World
         ms = s['to'].to_i - s['from'].to_i
         append('WATCHED', @profile, ms: ms, device: s['device']) if ms.positive?
       end
+    end
+    if given['watch']
+      @used << 'watch'
+      w = given['watch']
+      # 算的那一段才落成一条 WATCHED；不算的那几条来路一个字也不记（来源标成交接那一种）。
+      append('WATCHED', @profile, ms: w['ms'].to_i, actor: Core::Watch.source(w['watchVia'])) if
+        Core::Watch.counted?(w['watchVia'])
     end
     if given['watchedMs']
       @used << 'watchedMs'

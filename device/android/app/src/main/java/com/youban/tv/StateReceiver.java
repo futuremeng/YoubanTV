@@ -20,6 +20,19 @@ public class StateReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        // 只给量具用的两条调试入口（不参与 1.0 的判定，也不写事件账）：
+        //   --es debug watch [--es on off]        设备上每秒读一次「这台有没有在放声音」
+        //   --es debug tone                  自己放一段音，验这条读数会不会跟着动
+        // 为什么要它们：1.0 要不要用这条读数当「在看」的判据，得先有真实样本（F12 那条规矩）。
+        String debug = intent.getStringExtra("debug");
+        if ("watch".equals(debug)) {
+            MainActivity.watchProbe(context, !"off".equals(intent.getStringExtra("on")));
+            return;
+        }
+        if ("tone".equals(debug)) {
+            MainActivity.tone(context);
+            return;
+        }
         String kind = intent.getStringExtra("kind");
         if (kind != null) {
             String profile = intent.getStringExtra("profile");

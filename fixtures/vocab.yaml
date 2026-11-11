@@ -219,6 +219,7 @@ fields:
   goal: {type: symbol, values: [reduceOthersWatching, lowerGrace]}
   l5: {type: kv, note: "{by: signedSlotRule | motion, paired}"}
   sessions: {type: list, note: "[{device, fromMs, toMs}]"}
+  watch: {type: kv, note: "{watchVia: thisScreen|homeAway|otherLaunch, ms: N}——这一段从哪儿来、多长（DAY-11、D89）"}
   scopes: {type: list, values: [read, rules, content, grade, diagnostics, egress]}
   via: {type: symbol, values: [panel, device]}
   simulate: {type: boolean}
@@ -343,7 +344,10 @@ kvKeys: [from, to, by, role, action, kind, target, minutes, accepted, verdict, r
   sampleCount, fieldsPerItem, fields, slots, tighten, moveFrom, audience,
   attempts, falseCountRate, periodMs, amplitude, capability,
   # 清单与登记表新用上的嵌套键（D41：接口先登记，再用）。
-  ids, reopened, registryTier, checklistStatusFrom]
+  # 清单与登记表新用上的嵌套键（D41：接口先登记，再用）。
+  ids, reopened, registryTier, checklistStatusFrom,
+  # 这一台的观看时长那一段（DAY-11、D89）：来路与那一段的长度。
+  watch, watchVia, watchSource, watchClock, watchNeverCounted, ms]
 
 # 度量名：出现在 value / delta / unchanged 里的字段
 metricNames: [watchedMs, allowanceMs, graceMs, moveFromMs, pauseMs, overMs, roundsDone,

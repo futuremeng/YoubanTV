@@ -42,7 +42,7 @@ PET-04:
       expect: { value: { petDefaultPick: "pebble" } }
 
 PET-04b:
-  spec: [spec/PET.md#PET-04, spec/PANEL.md#PANEL-01]
+  spec: [spec/PET.md#PET-04b, spec/PANEL.md#PANEL-01]
   given: { profile: "member:kid" }
   cases:
     - name: 那四段话是四段描述：不成要求、不比较、不替它感受

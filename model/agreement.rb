@@ -7,6 +7,7 @@ require 'json'
 require 'panel'
 require 'pet'
 require 'content'
+require 'watch'
 
 module Core
   module Agreement
@@ -183,6 +184,8 @@ module Core
       lines << persona unless persona.nil?
       # 这台设备带没带题库那一行：措辞出自 contract.contentPack.onDevice 那一处（D82、D84）。
       lines << Content.on_device_line
+      # 这一台的观看时长从哪儿来那一行（D89）：口径在 contract.deviceWatch 那一处。
+      lines << Watch.line
       lines += history_lines(events)
       { 'title' => PANEL['title'], 'lines' => lines, 'foot' => [PANEL['timeSource'], HISTORY['foot']].join(' · '),
         'never' => (PANEL['never'].to_a + HISTORY['never'].to_a).uniq }

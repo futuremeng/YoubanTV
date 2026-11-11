@@ -794,6 +794,62 @@ def probe_startup(args)
   [true, "起来 #{rec['ms']}ms 就把前台交回给 #{home_pkg}（窗口管理器那一格：#{shown[/\S+\/?\S*/].to_s}）"]
 end
 
+# 这台设备自己记的那一段观看：从我们这儿打开那一个 app，到回到这一屏（D89、facts/DEVICES.md#F40）。
+# 两条都要验，缺一条口径就是假的：
+#   走这一屏打开的 —— 账上要多一条 WATCHED，ms 是单调钟量出来的那一段
+#   不按这一路走的（直接按 HOME 再回来）—— 账上一个字也不许多
+# 为什么不用音轨那条读数：这台电视上量不出来（自己放一段音，应用侧 23 次里 1 次、adb 侧 22 次里 0 次）。
+def probe_watchsettle(args)
+  return [false, '没装 com.youban.tv：先 sh device/android/build-apk.sh && adb install -r'] if
+    shell(args, "pm list packages #{APK_PACKAGE}").strip.empty?
+  broadcast(args, ['--es', 'autoLaunch', '@home'])
+  sleep 1
+  home_pkg = shell(args, "cat #{APK_FILES}/youban-autolaunch.txt").gsub(/\r/, '').strip
+  return [false, '这台设备答不出自己的桌面包名'] if home_pkg.empty? || home_pkg == APK_PACKAGE
+  shell(args, "echo member:kid > #{APK_FILES}/youban-profile.txt")
+  broadcast(args, ['--es', 'kind', 'PLAN_SIGNED', '--es', 'profile', 'member:kid', '--el', 'version', '1'])
+  shell(args, "rm -f #{APK_FILES}/youban-watch-settle.json")
+  before = shell(args, "cat #{APK_FILES}/youban-events.jsonl").lines.count { |l| l =~ /"kind"/ }
+
+  shell(args, "am force-stop #{APK_PACKAGE}")
+  shell(args, "monkey -p #{APK_PACKAGE} -c android.intent.category.LAUNCHER 1")
+  sleep 7 # 在那一个应用那边待一段：这一段要能被单调钟量出来
+  shell(args, "am start -n #{APK_PACKAGE}/.MainActivity")
+  sleep 3
+  raw = shell(args, "cat #{APK_FILES}/youban-watch-settle.json").gsub(/\r/, '').strip
+  return [false, '没读到结算那一份（回到这一屏时没结算？）'] if raw.empty?
+  rec = begin
+    JSON.parse(raw)
+  rescue StandardError
+    nil
+  end
+  return [false, "那份读不出：#{raw[0, 60].inspect}"] unless rec.is_a?(Hash)
+  ms = rec['ms'].to_i
+  bad = []
+  bad << "结算那一份说 how=#{rec['how'].inspect}，不是 handoff" unless rec['how'] == 'handoff'
+  bad << "量出来 #{ms}ms，比在那边待的那 7 秒短一截——结算的不是那一段" if ms < 4000
+  # 拿账上**最后**一条交接那一种，不是「末尾三行里第一条」：前面那些自检（startup 那一道也会交出去）
+  # 会把一段旧的就坐在下面，一台机器上刚好落在末尾三行里就错认了——手机上就是这么红的（ms 5162 对 7017）。
+  hit = shell(args, "cat #{APK_FILES}/youban-events.jsonl").each_line
+                                       .select { |l| l =~ /"kind":"WATCHED".*device:handoff/ }.last
+  bad << '账上没有一条设备自己结算的 WATCHED——那一条还是 adb 打进来的' if hit.nil?
+  bad << "账上最后那条的 ms 与结算那一份不一致：#{hit.to_s.strip[0, 60]} ≠ #{ms}" if hit && !hit.include?(%("ms":#{ms}))
+
+  # 另一半天：不经这一屏的那一段不许进账
+  n0 = shell(args, "cat #{APK_FILES}/youban-events.jsonl").lines.count { |l| l =~ /"kind"/ }
+  shell(args, 'input keyevent 3') # HOME：自己走开，不是我们拉起的
+  sleep 3
+  shell(args, "am start -n #{APK_PACKAGE}/.MainActivity")
+  sleep 2
+  n1 = shell(args, "cat #{APK_FILES}/youban-events.jsonl").lines.count { |l| l =~ /"kind"/ }
+  bad << "按 HOME 走开再回来，账多了 #{n1 - n0} 条——这条口径是「经这一屏打开的」，不是「电视开着就算」" if n1 != n0
+  broadcast(args, ['--es', 'autoLaunch', ''])
+  return [false, bad.join('；')] if bad.any?
+
+  [true, "在那一个应用那边 #{ms}ms 记成一条 WATCHED（actor device:handoff）；" \
+        '按 HOME 自己走开那一段没进账']
+end
+
 require_relative "tv-pet-probe"
 
 PROBES = { 'input' => method(:probe_input), 'text' => method(:probe_text),
@@ -803,6 +859,7 @@ PROBES = { 'input' => method(:probe_input), 'text' => method(:probe_text),
            'overlay' => method(:probe_overlay),
            'panel' => method(:probe_panel),
            'startup' => method(:probe_startup),
+           'watchsettle' => method(:probe_watchsettle),
            'layout' => method(:probe_layout),
            'pet' => method(:probe_pet) }.freeze
 

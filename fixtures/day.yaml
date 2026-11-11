@@ -204,3 +204,29 @@ DAY-10:
       given: { assembly: tv, watchedMs: 600000 }
       when: { stillWatching: true }
       expect: { value: { watchedMs: 600000, watchedPerDevice: { 'tv': 600000 } } }
+
+DAY-11:
+  spec: [spec/DAY.md#DAY-11, docs/DECISIONS.md#D89]
+  # 这一台的账由这台自己记：算不算只由 contract.deviceWatch.via 那张表答（D89、D45）。
+  # 三条来路各一条断言——「不算」那半边也有一条，否则恒真是绿的。
+  given: { profile: "member:kid", inSlot: true, assembly: tv }
+  cases:
+    - name: 从这一屏打开那一个 app 那一段——记上一条 WATCHED，来源是交接
+      given: { watch: { watchVia: thisScreen, ms: 900000 } }
+      when: { stillWatching: false }
+      expect: { value: { watchedRecorded: true, watchSource: handoff, watchedMs: 900000 } }
+
+    - name: 人自己按 HOME 走开那一段——账上一个字也不记
+      given: { watch: { watchVia: homeAway, ms: 900000 } }
+      when: { stillWatching: false }
+      expect: { value: { watchedRecorded: false, watchSource: none, watchedMs: 0 } }
+
+    - name: 别人或系统拉起的那一段播放——也不算这条口径管不到
+      given: { watch: { watchVia: otherLaunch, ms: 900000 } }
+      when: { stillWatching: false }
+      expect: { value: { watchedRecorded: false, watchSource: none, watchedMs: 0 } }
+
+    - name: 那一段用单调钟；不算的那几条有几条，写在契约那张表里
+      given: { watch: { watchVia: thisScreen, ms: 60000 } }
+      when: { stillWatching: false }
+      expect: { value: { watchClock: monotonic, watchNeverCounted: 2 } }

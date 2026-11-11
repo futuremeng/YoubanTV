@@ -2042,5 +2042,20 @@
       "OD103",
       "Konka Android TV 9652"
     ]
+  },
+  "deviceWatch": {
+    "x-note": "这一台设备的观看时长从哪儿来（D89）：口径只在这里写一处，两个内核与只读那一屏都从这一处取。",
+    "spec": ["DAY-11"],
+    "how": "handoff",
+    "clock": "monotonic",
+    "counts": "从这一屏打开那一个 app，到回到这一屏——中间那一段由单调钟结算",
+    "notCounted": "不经过这一屏打开的那一段（包括直接按 HOME 走开、别人拉起的播放）",
+    "via": [
+      { "id": "thisScreen", "name": "从这一屏打开那一个 app，到回到这一屏", "counted": true },
+      { "id": "homeAway", "name": "没经这一屏：人自己按 HOME 走开那一段", "counted": false },
+      { "id": "otherLaunch", "name": "没经这一屏：别人或系统拉起的那一段播放", "counted": false }
+    ],
+    "line": "这一台的账：只记从这一屏打开的那一个 app 那一段",
+    "why": "电视端的 WATCHED 以前只能从调试口打进来，设备自己不动就谈不上拿回家能用；音轨那两条读数在这台电视上量不出来（facts/DEVICES.md#F40），拿它当判据就是猜。前台交接是这台设备上唯一一条我们自己算得出的事实——口径要如实说：不经过这一屏的那一段，账上没有。"
   }
 }

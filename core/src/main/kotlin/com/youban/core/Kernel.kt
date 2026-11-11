@@ -349,6 +349,8 @@ object Kernel {
         } else {
             lines.add(onDevice["absent"].toString())
         }
+        // 这一台的观看时长从哪儿来那一行（D89）：口径在契约 deviceWatch 那一处，两个内核同一处。
+        lines.add(((node["deviceWatch"] as Map<*, *>)["line"]).toString())
         // 动议那一路的历史挂在同一屏的下半段（AUTO-03）：只读，种类的名字只在 motion.kinds 那一处。
         val motion = node["motion"] as Map<*, *>
         val history = motion["history"] as Map<*, *>
