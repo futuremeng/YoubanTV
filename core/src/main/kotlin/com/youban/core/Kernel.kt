@@ -285,8 +285,27 @@ object Kernel {
         return where + (av?.get("suffix")?.toString() ?: "")
     }
 
+    /** 这一台的账现在按哪一种来源计（D92）：来源、前提与那一行只写在契约 deviceWatch 那两张表里，
+     *  这里只按 timeSourceOrder 找第一条能用的。Ruby 那边是 Core::Watch.time_source——两边同一张表，
+     *  对齐门把两种现值各跑一遍（给了权限 / 没给），只有一边跟了就当场红。 */
+    private fun watchLine(node: Map<*, *>, usageAccess: Boolean): String {
+        val watch = node["deviceWatch"] as Map<*, *>
+        val rows = (watch["timeSources"] as List<*>).map { it as Map<*, *> }
+        val id = (watch["timeSourceOrder"] as List<*>).map { it.toString() }.find {
+            val row = rows.find { r -> r["id"].toString() == it }
+                ?: error("deviceWatch.timeSourceOrder 里的 $it 在 timeSources 里没有定义")
+            when (row["requires"]?.toString() ?: "") {
+                "" -> true
+                "usageAccess" -> usageAccess
+                else -> error("deviceWatch.timeSources 要的是不认识的能力 ${row["requires"]}")
+            }
+        } ?: error("deviceWatch.timeSourceOrder 里没有一条现在能用的来源")
+        return rows.find { r -> r["id"].toString() == id }!!["line"].toString()
+    }
+
     @JvmStatic
-    fun panel(contractJson: String, eventsJson: String, profile: String, plansJson: String = "{}"): String {
+    fun panel(contractJson: String, eventsJson: String, profile: String, plansJson: String = "{}",
+              usageAccess: Boolean = false): String {
         val node = Json.parse(java.io.File(contractPathFile()).readText()) as Map<*, *>
         val agreement = node["agreement"] as Map<*, *>
         val panel = agreement["panel"] as Map<*, *>
@@ -349,8 +368,9 @@ object Kernel {
         } else {
             lines.add(onDevice["absent"].toString())
         }
-        // 这一台的观看时长从哪儿来那一行（D89）：口径在契约 deviceWatch 那一处，两个内核同一处。
-        lines.add(((node["deviceWatch"] as Map<*, *>)["line"]).toString())
+        // 这一台的观看时长从哪儿来那一行（D89、D92）：口径与来源在契约 deviceWatch 那一处，两个内核同一处；
+        // 这里只递这台现在能不能读使用情况访问，屏上那行数字的现值不许两边各说一句。
+        lines.add(watchLine(node, usageAccess))
         // 动议那一路的历史挂在同一屏的下半段（AUTO-03）：只读，种类的名字只在 motion.kinds 那一处。
         val motion = node["motion"] as Map<*, *>
         val history = motion["history"] as Map<*, *>

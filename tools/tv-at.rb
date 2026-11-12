@@ -715,14 +715,30 @@ def probe_panel(args)
 
   File.write(File.join(Dir.tmpdir, 'youban-panel-events.jsonl'), ledger_before)
   File.write(File.join(Dir.tmpdir, 'youban-panel-plans.json'), JSON.generate(device_plans(args)))
+  # 那一屏里来那一句按哪条来源计，要看这台能不能读使用情况访问（D92）：现值从设备那一格拿，
+  # 量具不自己判——不然屏上走补算那一句、Mac 这边走交接那一句，两道自检会互相报对方错了。
+  acc = shell(args, "cat #{APK_FILES}/youban-usage-access.json").gsub(/\r\n?/, '')
+  usage_flag = acc[/"granted":(true|false)/, 1]
   out = IO.popen(['ruby', File.join(ROOT, 'tools/panel-from-events.rb'),
                   File.join(Dir.tmpdir, 'youban-panel-events.jsonl'),
-                  File.join(Dir.tmpdir, 'youban-panel-plans.json'), 'member:kid'],
+                  File.join(Dir.tmpdir, 'youban-panel-plans.json'), 'member:kid',
+                  usage_flag == 'true' ? '1' : '0'],
                  err: %i[child out], &:read)
   return [false, "Mac 这边那一屏跑挂了：#{out.lines.last.to_s.strip}"] unless $?.success?
   theirs = JSON.parse(out)
   diff = %w[title lines foot never].reject { |k| mine[k] == theirs[k] }
-  return [false, "那一屏与规范模型不同（#{diff.join(', ')}）：#{mine['lines'].inspect}"] unless diff.empty?
+  unless diff.empty?
+    # 红了要说得出是哪一行不同：整屏打出来读不出差别在哪（今天就是这么绕了一圈）。
+    detail = if diff == ['lines']
+               (0...[mine['lines'].to_a.size, theirs['lines'].to_a.size].max)
+                 .reject { |i| mine['lines'][i] == theirs['lines'][i] }
+                 .map { |i| "第 #{i} 行 设备上 #{mine['lines'][i].inspect} ≠ 规范模型 #{theirs['lines'][i].inspect}" }
+                 .join('；')
+             else
+               diff.map { |k| "#{k}: 设备上 #{mine[k].inspect} ≠ 规范模型 #{theirs[k].inspect}" }.join('；')
+             end
+    return [false, "那一屏与规范模型不同（#{diff.join(', ')}）：#{detail}｜递过去的来源那一格：#{usage_flag.inspect}"]
+  end
 
   never = theirs['never'].to_a
   # 只扫屏上看得见的字：never 那一张表本身也在这份 JSON 里，把它也算进去等于自己抓自己（今天就是这样）。
@@ -850,6 +866,57 @@ def probe_watchsettle(args)
         '按 HOME 自己走开那一段没进账']
 end
 
+
+# 屏上那行数字按哪一种来源计（DAY-12、D92）：appops 那一格 ↔ 屏上那一行 ↔ 规范模型，三者要一致。
+# 两种现值各跑一次：给了使用情况访问要按「补算」那一条说，没给要回「交接」那一条。
+# 壳层不许自己拼那一句——句子由内核从契约那张表选，所以这里比的是整句。
+def probe_timesource(args)
+  return [false, '没装 com.youban.tv：先 sh device/android/build-apk.sh && adb install -r'] if
+    shell(args, "pm list packages #{APK_PACKAGE}").strip.empty?
+  shell(args, "echo member:kid > #{APK_FILES}/youban-profile.txt")
+  broadcast(args, ['--es', 'kind', 'PLAN_SIGNED', '--es', 'profile', 'member:kid', '--el', 'version', '1'])
+  bad = []
+  rows = []
+  { 'allow' => true, 'deny' => false }.each do |mode, granted|
+    shell(args, "appops set #{APK_PACKAGE} GET_USAGE_STATS #{mode}")
+    shell(args, 'am force-stop ' + APK_PACKAGE)
+    shell(args, "am start -n #{APK_PACKAGE}/.MainActivity")
+    sleep 2
+    shell(args, 'input keyevent 174') # BOOKMARK：那一屏只读的条目（F33）
+    sleep 2
+    raw = shell(args, "cat #{APK_FILES}/youban-panel.json").gsub(/\r\n?/, '')[/\{.*\}/]
+    bad << "#{mode}：那一屏没出来" and next if raw.nil?
+    mine = begin
+      JSON.parse(raw)
+    rescue StandardError
+      nil
+    end
+    bad << "#{mode}：那一屏读不出" and next unless mine.is_a?(Hash)
+    # 壳层自己读的那一格也要对得上 appops：那一行得是这一格选出来的
+    acc = shell(args, "cat #{APK_FILES}/youban-usage-access.json").gsub(/\r\n?/, '')
+    got = acc[/"granted":(true|false)/, 1] == 'true'
+    bad << "#{mode}：壳层那一格说 #{got}，与 appops 的 #{mode} 不一致" unless got == granted
+    line = mine['lines'].to_a.find { |l| l.to_s.start_with?('这一台的账：') }
+    bad << "#{mode}：屏上没有那一行（来源那一句没上屏）" and next if line.nil?
+    ledger = shell(args, "cat #{APK_FILES}/#{EVENTS_FILE}").gsub(/\r\n?/, '')
+    File.write(File.join(Dir.tmpdir, 'youban-timesource-events.jsonl'), ledger)
+    File.write(File.join(Dir.tmpdir, 'youban-timesource-plans.json'), JSON.generate(device_plans(args)))
+    out = IO.popen(['ruby', File.join(ROOT, 'tools/panel-from-events.rb'),
+                    File.join(Dir.tmpdir, 'youban-timesource-events.jsonl'),
+                    File.join(Dir.tmpdir, 'youban-timesource-plans.json'), 'member:kid', granted ? '1' : '0'],
+                   err: %i[child out], &:read)
+    bad << "#{mode}：Mac 这边那一屏跑挂了：#{out.lines.last.to_s.strip}" and next unless $?.success?
+    want = JSON.parse(out)['lines'].to_a.find { |l| l.to_s.start_with?('这一台的账：') }
+    bad << "#{mode}：屏上那一行与规范模型不同：#{line} ≠ #{want}" unless line == want
+    rows << format('%-5s %s', mode, line)
+  end
+  # 装机单那一条是把这条权限开着（ONBOARDING §2b），自检按那个状态收场
+  shell(args, "appops set #{APK_PACKAGE} GET_USAGE_STATS allow")
+  return [false, bad.join('；')] if bad.any?
+
+  [true, "两种现值各自对上 appops 与规范模型：#{rows.join(' ｜ ')}"]
+end
+
 require_relative "tv-pet-probe"
 
 PROBES = { 'input' => method(:probe_input), 'text' => method(:probe_text),
@@ -860,6 +927,7 @@ PROBES = { 'input' => method(:probe_input), 'text' => method(:probe_text),
            'panel' => method(:probe_panel),
            'startup' => method(:probe_startup),
            'watchsettle' => method(:probe_watchsettle),
+           'timesource' => method(:probe_timesource),
            'layout' => method(:probe_layout),
            'pet' => method(:probe_pet) }.freeze
 

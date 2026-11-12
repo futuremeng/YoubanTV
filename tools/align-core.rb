@@ -142,12 +142,13 @@ Tempfile.open(['youban-align', '.json']) do |f|
   end
 
   # 那一屏只读的条目（AGREE-14）也在这儿比：签过的与还没签的两种账，两边各算一次逐字比。
+  # 两种计时现值各搭一种（D92）：那一行按给没给使用情况访问选，只有一边跟了就被这一道当场抓住。
   [
-    { 'profile' => 'member:kid',
+    { 'profile' => 'member:kid', 'usageAccess' => true,
       'events' => [{ 'kind' => 'PLAN_SIGNED', 'profile' => 'member:kid', 'at' => 1700000000000,
                      'fields' => { 'version' => 3 } }],
       'plans' => { 'member:kid' => { 'audience' => 'child', 'allowanceMs' => 3600000 } }, 'tag' => '签过的' },
-    { 'profile' => 'member:dad', 'plans' => { 'member:dad' => { 'audience' => 'grown-up' } },
+    { 'profile' => 'member:dad', 'plans' => { 'member:dad' => { 'audience' => 'grown-up' } }, 'usageAccess' => false,
       'tag' => '还没签的',
       'events' => [{ 'kind' => 'MOTION', 'profile' => 'member:dad', 'actor' => 'member:kid', 'at' => 5,
                      'fields' => { 'kind' => 'pause' } },
@@ -156,7 +157,8 @@ Tempfile.open(['youban-align', '.json']) do |f|
                    { 'kind' => 'MOTION_UNANSWERED', 'profile' => 'member:dad', 'at' => 7,
                      'fields' => { 'kind' => 'extend' } }] }
   ].each do |job0|
-    mine_p = Core::Agreement.panel(events: job0['events'], profile: job0['profile'], plans: job0['plans'])
+    mine_p = Core::Agreement.panel(events: job0['events'], profile: job0['profile'], plans: job0['plans'],
+                                   usage_access: !!job0['usageAccess'])
     job = { 'contract' => File.join(ROOT, 'contract/contract.json') }.merge(job0.reject { |k, _| k == 'tag' })
     Tempfile.open(['youban-panel', '.json']) do |g|
       g.write(JSON.generate(job)); g.flush

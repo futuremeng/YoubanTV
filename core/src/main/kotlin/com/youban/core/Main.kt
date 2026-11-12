@@ -41,7 +41,8 @@ object Main {
             Commit.useContract(job["contract"].toString())
             println(Kernel.panel(job["contract"].toString(),
                 (job["events"] as? List<*> ?: emptyList<Any?>()).joinToString("\n") { Json.write(it as Map<*, *>) },
-                job["profile"].toString(), Json.write(job["plans"] as? Map<*, *> ?: emptyMap<String, Any>())))
+                job["profile"].toString(), Json.write(job["plans"] as? Map<*, *> ?: emptyMap<String, Any>()),
+                job["usageAccess"] == true))
             return
         }
         if (args.contains("--setup")) {

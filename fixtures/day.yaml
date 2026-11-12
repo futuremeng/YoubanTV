@@ -230,3 +230,23 @@ DAY-11:
       given: { watch: { watchVia: thisScreen, ms: 60000 } }
       when: { stillWatching: false }
       expect: { value: { watchClock: monotonic, watchNeverCounted: 2 } }
+
+DAY-12:
+  spec: [spec/DAY.md#DAY-12, docs/DECISIONS.md#D92]
+  # 来源那一行只由契约 timeSources / timeSourceOrder 那两张表答（D92）：给没给使用情况访问各一条，
+  # 再加一条「一天只一种」——否则「中途拿到权限就把两种相加」这种改法是绿的。
+  given: { profile: "member:kid", inSlot: true, assembly: tv }
+  cases:
+    - name: 给了使用情况访问——按补算那一条计，那一行在屏上
+      given: { usageAccess: true }
+      when: { stillWatching: true }
+      expect: { value: { watchTimeSource: usageStats, watchLineInPanel: 1 } }
+
+    - name: 没给——回交接那一条，屏上那一行说的是那一段
+      given: { usageAccess: false }
+      when: { stillWatching: true }
+      expect: { value: { watchTimeSource: handoff, watchLineInPanel: 1 } }
+
+    - name: 一台设备一天只由一种来源记账
+      when: { stillWatching: true }
+      expect: { value: { watchOneSourcePerDay: true } }

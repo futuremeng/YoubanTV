@@ -125,6 +125,9 @@ class World
     # 这一段是从哪儿来的（DAY-11、D89）：来路只在这里递，算不算由契约 deviceWatch.via 那张表答。
     @watch_via = given.dig('watch', 'watchVia')
     @used << 'watch' if given.key?('watch')
+    # 这台现在能不能读使用情况访问（DAY-12、D92）：来源那一行就按这一条选。
+    @usage_access = given.key?('usageAccess') ? !!given['usageAccess'] : nil
+    @used << 'usageAccess' if given.key?('usageAccess')
     @update_available = given['updateAvailable']
     @used << 'updateAvailable' if given.key?('updateAvailable')
     @used << 'selfGrade' if given.key?('selfGrade')
@@ -912,7 +915,21 @@ class World
       'watchedPerDevice' => @ledger.by_device(@profile),
       # 这一台的账这一段从哪儿来（DAY-11、D89）：只由契约 deviceWatch 那一处答；本轮没给来路就报未支持。
       'watchSource' => @watch_via ? Core::Watch.source(@watch_via) : nil,
-      'watchClock' => @watch_via ? Core::Watch.clock : nil,
+      'watchClock' => @watch_via ? Core::Watch.handoff_clock : nil,
+      # 这台现在按哪一种来源计（DAY-12、D92）：只由契约 timeSources / timeSourceOrder 那两张表答。
+      'watchTimeSource' => if @usage_access.nil?
+                             nil
+                           else
+                             Core::Watch.time_source_id(usage_access: @usage_access)
+                           end,
+      'watchLineInPanel' => begin
+        Core::Agreement.panel(events: @ledger.events.map { |e| e.to_h }, profile: @profile, plans: @plans,
+                              usage_access: !!@usage_access)
+                       .fetch('lines').count { |l| l.to_s.start_with?('这一台的账：') }
+      rescue StandardError
+        -1
+      end,
+      'watchOneSourcePerDay' => Core::Watch.one_source_per_day?,
       'watchNeverCounted' => Core::Watch.never_counted,
       # 手机与电视的直连只为体感与视觉两件事（SENSE-06、D77）：这几项只由契约 link 那一处答。
       # 「这段时间的账」那一页（REPORT-01..04、D78）：三条开关与那批词都由契约 report 那一处答。

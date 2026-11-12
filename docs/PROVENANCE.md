@@ -102,3 +102,9 @@ Source Available — Personal Use Only），在此致谢。本项目与它是独
 | 手机当遥控器、adb-over-Wi-Fi 当**管理能力**而非装包能力 | `simbasjungles/free-my-tv`、`Gathin23/cleanyourtv` | 手机端确实能拿 adb 管电视，但那是**禁用系统包**这类事需要的；我们 1.0 用不上（`MOBILE.md`、D91） |
 | 纯遥控器输入的小游戏 | `22pumba22/BlocksTV`（D-pad + HAT 轴、廉价手柄的 fallback、500ms 内滤掉 TCL 的 EXIT+Back 双事件）、`rehann199/heads-up-to-go`（每一个动作都是一次 D-pad 按压；声明 leanback、不要求触屏、横屏） | 单键作答在电视上是**成熟做法**：四选项 + OK + Back 就够，不需要为 ambient 题造新交互；手柄双事件与遥控器按键的过滤要按机型记（对照我们 `F17`/`F34` 那两个按键坑） |
 | 官方最佳实践 | `android/tv-samples`（Leanback/Compose for TV、Gamepad API 样例） | 界面走 leanback/browse 那一族；我们的免 AndroidX 壳层（D9）是同一目标下的另一条路，包体与冷启动那两条基线照旧 |
+
+**一处更正（2026-11-11，D92 落地）**：上面 §3 把 StudyOnTV 那两条并列成「按前台包名计 / 按亮屏时间计」，并据此说「兜底按亮屏时间」。
+读细之后：那个轮询循环**同时**在按包累加前台时长（`usageCycle` 里的 `fgMs`），亮屏时长只是同一次读取的副产物。
+所以我们要的那条兜底不是「亮屏」，而是**回来时一次读今天那一个应用的前台累计**——不需要常驻。
+落地的两条腿写在 `docs/DECISIONS.md#D92` 的落地更正与 `spec/DAY.md#DAY-12`。这条更正同时把 §6 那条「计时靠 LauncherApps」的读法
+从兜底位置挪走：D62 的否决不变，补算那一条靠使用情况访问，不碰 LauncherApps。

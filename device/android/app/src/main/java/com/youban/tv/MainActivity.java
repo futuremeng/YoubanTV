@@ -44,6 +44,8 @@ public class MainActivity extends Activity {
     static final String OVERLAY_NAME = "youban-overlay.json";
     /** 这台设备指定的那一个应用（ONBOARD-12）：缩起之后拉起它一次；空就是没指定。 */
     static final String WATCH_NAME = "youban-watch-settle.json";
+    /** 这台能不能读使用情况访问的自证那一份（DAY-12、D92）：设备自检拿它对 appops 那一格。 */
+    static final String USAGE_ACCESS_NAME = "youban-usage-access.json";
     static final String AUTOLAUNCH_NAME = "youban-autolaunch.txt";
     /** 启动形态的自证：这一轮缩没缩、隔了多少毫秒、那一个应用拉起成没成（LAYER-14、设备自检第 11 道）。 */
     static final String STARTUP_NAME = "youban-startup.json";
@@ -226,8 +228,10 @@ public class MainActivity extends Activity {
         if (ms <= 0L) {
             return;
         }
+        // 归属激活身份（D35、PROFILE-10）：这一条不能写空串——空串的那一条不进任何人的账，
+        // 而只读那一屏读回来时也无从知道是谁看的（AGREE-14）。
         append(path(this, EVENTS_NAME, true),
-                "{\"kind\":\"WATCHED\",\"profile\":\"\",\"ms\":" + ms
+                "{\"kind\":\"WATCHED\",\"profile\":\"" + profile() + "\",\"ms\":" + ms
                 + ",\"monoMs\":" + android.os.SystemClock.elapsedRealtime()
                 + ",\"actor\":\"device:handoff\"}\n");
         write(path(this, WATCH_NAME, true),
@@ -764,13 +768,38 @@ public class MainActivity extends Activity {
      * 壳层只做一件事：把它们串起来。
      */
     private void renderPanel() {
-        String screen = Kernel.panel(path(this, CONTRACT_NAME, false), eventsOrEmpty(), profile(), plansJson());
+        boolean usage = usageAccessAllowed();
+        // 这一行是哪一个来源选出来的，设一份自证给设备自检读（D92）：现值只在这处读一次。
+        write(path(this, USAGE_ACCESS_NAME, true),
+                "{\"granted\":" + usage + ",\"how\":\"appops\"}\n");
+        String screen = Kernel.panel(path(this, CONTRACT_NAME, false), eventsOrEmpty(), profile(), plansJson(),
+                usage);
         sentence.setText(array(screen, "lines"));
         panels.setText("");
         badge.setText(field(screen, "title", ""));
         setFoot(field(screen, "foot", ""));
         write(path(this, PANEL_NAME, true), screen);
         dumpCodepoints(sentence.getText().toString());
+    }
+
+    /**
+     * 这台现在能不能读使用情况访问（`DAY-12`、D92）：屏上那行数字按哪一条来源计就看这一条。
+     * 只在这处读一次，句子仍由内核从契约那张表选——壳层不拼那一句（`AGREE-14`）。
+     * 读不出来就当没有：宁可退回交接那一条，也不许在屏上说要按补算计。
+     */
+    private boolean usageAccessAllowed() {
+        try {
+            android.app.AppOpsManager ops =
+                    (android.app.AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (ops == null) {
+                return false;
+            }
+            return ops.checkOpNoThrow("android:get_usage_stats",
+                    android.os.Process.myUid(), getPackageName())
+                    == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void panelKey() {

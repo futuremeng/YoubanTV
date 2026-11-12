@@ -806,3 +806,33 @@ ruby tools/tv-at.rb --serial=<序列号> --only=LAYER-07   # 看 watchsettle 那
 adb -s <序列号> shell cat /sdcard/Android/data/com.youban.tv/files/youban-watch-settle.json
 adb -s <序列号> shell tail -3 /sdcard/Android/data/com.youban.tv/files/youban-events.jsonl
 ```
+
+## F41 · 那一行数字按哪一种来源计——补算那条腿的前提（2026-11-11 实测，两台）
+
+**先说这条测到哪、没测到哪**（两件事别混成一件）：
+
+- **测到了**：`appops` 那一格 ↔ 设备上壳层读到的那一格 ↔ 屏上那一行 ↔ Mac 上的规范模型同一句，四者在 allow / deny 两种现值下各自对上。
+  量具是 `tools/tv-at.rb` 的 `probe:timesource`（两种现值各跑一次；屏上那一行与规范模型**整句**比，壳层不拼那一句）。
+- **没测到**：屏上那行**数字**的读数本身。这一条只把「按哪一条来源说」落了地；把使用情况统计里今天那一段读成毫秒并显示出来，
+  是 1.0 计时那一片的活（见下面 §待量）。别把「来源与措辞选对了」当成「补算量得出数」。
+
+| 设备 | 给了（appops allow） | 没给（deny） |
+|---|---|---|
+| 康佳 9652（Android 13）| 屏上「按使用情况访问计的那一个应用前台时长（回来时补算，不起常驻进程）」· 与规范模型逐字相同 | 屏上「只记从这一屏打开的那一个 app 那一段」· 与规范模型逐字相同 |
+| 锤子 OD103 | 同 | 同 |
+
+一句要留着的现实：`appops set <pkg> GET_USAGE_STATS allow` 是**开发者路径**。用户那一条走设置里那一页，而 `F33` 量过这批电视**没有那一页**——
+所以「给了使用情况访问」这一条腿目前只在自家装机（`ONBOARDING.md §2b` 那一步）里成立，装机单上要把这一格写明是脚本给的。
+
+**这条测试自己跑出来的第一个东西**（一条真实的崩）：设备上自己结算的那条 `WATCHED` 不带 `fields` 那一段，
+而只读那一屏组装下半段历史时直接读 `fields[:kind]` → `undefined method '[]' for nil:NilClass`——**装了 D89 之后的真机账本，一开那一屏就挂**。
+修两处：`model/agreement.rb` 读回来的一条没有 `fields` 就当不知道那一种（不替它编结论）；`MainActivity.settleHandoff` 不再写空串的 `profile`，
+按 `D35`/`PROFILE-10` 归到激活身份——空串那一条不进任何人的账，屏上也不知道是谁看的。夹具喂不出这条：那边 `append` 总会写 `fields`，
+**只有读回真机账本这一路抓得到**，这正是设备测试存在的理由（`docs/ARCHITECTURE.md` §7）。
+
+**顺带更正一处本仓库自己的记录**（不是电视的事实）：`D62`/`D81` 说那套常驻壳早先删了——这份 APK 里确实没有它：
+`build-apk.sh` 只编 `app/src/main/java`、只 link `src/main/AndroidManifest.xml`，`classes.dex` 里搜不到 `BootReceiver`/`HandoffService`/`LauncherAppsHelper`。
+但那份代码此前还躺在 `app/src/tv/` 里（未纳入 git、未纳入构建），2026-11-11 清掉了。留这一段是因为它是个陷阱：
+「D92 那条补算要不要常驻」如果去读那份没进构建的旧壳，会得到错的答案。
+
+**待量**：把 `UsageStatsManager.queryEvents` 里今天那一个包的前台段读成毫秒、并进屏上那行数字——两台各一次，与 `D89` 交接那条在同一台上对照。

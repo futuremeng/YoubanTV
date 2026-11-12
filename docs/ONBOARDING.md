@@ -107,7 +107,10 @@ adb -s <序列号> shell appops set com.youban.tv SYSTEM_ALERT_WINDOW allow
 adb -s <序列号> shell appops get com.youban.tv SYSTEM_ALERT_WINDOW     # 看 mode 与 duration
 
 # 使用情况访问（当日时长与前台）。不给就按最保守档降：角标不显示，只在应用内计时（ONBOARD-06）。
+# 这一格是**脚本给的**，不是设置里点的——F33 量过这批电视没有那一页。给了之后屏上那行数字走「补算」那一条，
+# 不给走「交接」那一条（D92）；装完跑一次 probe:timesource，屏上那一行与规范模型逐字对得上才算落档。
 adb -s <序列号> shell appops set com.youban.tv GET_USAGE_STATS allow
+adb -s <序列号> shell appops get  com.youban.tv GET_USAGE_STATS
 ```
 
 **开机启动那一条由电视设置指**：在这台电视的设置里把开机启动项指到本应用（别的法子被固件锁死，用户实测）。

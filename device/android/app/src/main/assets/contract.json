@@ -2044,18 +2044,33 @@
     ]
   },
   "deviceWatch": {
-    "x-note": "这一台设备的观看时长从哪儿来（D89）：口径只在这里写一处，两个内核与只读那一屏都从这一处取。",
-    "spec": ["DAY-11"],
+    "x-note": "这一台设备的观看时长从哪儿来（D89、D92）：口径与来源只在这里写一处，两个内核与只读那一屏都从这一处取。",
+    "spec": ["DAY-11", "DAY-12"],
     "how": "handoff",
-    "clock": "monotonic",
-    "counts": "从这一屏打开那一个 app，到回到这一屏——中间那一段由单调钟结算",
+    "timeSourceOrder": ["usageStats", "handoff"],
+    "timeSources": [
+      {
+        "id": "usageStats",
+        "requires": "usageAccess",
+        "clock": "usageStats",
+        "counts": "今天那一个应用在前台的时长——回到这一屏时补算，不靠常驻进程；息屏、桌面与系统设置不计",
+        "line": "这一台的账：按使用情况访问计的那一个应用前台时长（回来时补算，不起常驻进程）"
+      },
+      {
+        "id": "handoff",
+        "requires": null,
+        "clock": "monotonic",
+        "counts": "从这一屏打开那一个 app，到回到这一屏——中间那一段由单调钟结算",
+        "line": "这一台的账：只记从这一屏打开的那一个 app 那一段"
+      }
+    ],
+    "oneSourcePerDay": true,
     "notCounted": "不经过这一屏打开的那一段（包括直接按 HOME 走开、别人拉起的播放）",
     "via": [
       { "id": "thisScreen", "name": "从这一屏打开那一个 app，到回到这一屏", "counted": true },
       { "id": "homeAway", "name": "没经这一屏：人自己按 HOME 走开那一段", "counted": false },
       { "id": "otherLaunch", "name": "没经这一屏：别人或系统拉起的那一段播放", "counted": false }
     ],
-    "line": "这一台的账：只记从这一屏打开的那一个 app 那一段",
-    "why": "电视端的 WATCHED 以前只能从调试口打进来，设备自己不动就谈不上拿回家能用；音轨那两条读数在这台电视上量不出来（facts/DEVICES.md#F40），拿它当判据就是猜。前台交接是这台设备上唯一一条我们自己算得出的事实——口径要如实说：不经过这一屏的那一段，账上没有。"
+    "why": "电视端的 WATCHED 以前只能从调试口打进来，设备自己不动就谈不上拿回家能用；音轨那两条读数在这台电视上量不出来（facts/DEVICES.md#F40），拿它当判据就是猜。前台交接是这台设备上唯一一条我们自己算得出的事实——口径要如实说：不经过这一屏的那一段，账上没有。D92 补的另一条腿是使用情况访问：它有**补算**这个性质，本应用不起常驻进程（D62）也能把今天那一段算出来——这是那条取舍能成立的前提；那条权限没给就回handoff 那一条（facts/DEVICES.md#F41）。"
   }
 }

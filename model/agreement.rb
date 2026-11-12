@@ -130,14 +130,16 @@ module Core
       kinds = MOTION.fetch('kinds').reject { |k, _| k == 'x-note' }
       events.to_a.map do |e|
         h = e.to_h.transform_keys(&:to_sym)
-        h[:fields] = h[:fields].to_h.transform_keys(&:to_sym) if h[:fields].is_a?(Hash)
-        kind = kinds[h[:fields][:kind].to_s] || kinds['unknown']
+        # 从设备账里读回来的一条可以没有 fields 那一段（设备自己结算的那条 WATCHED 就是）：
+        # 那里没有种类可查，当不知道那一种就行——不许因为这一条把只读那一屏打挂（AGREE-14）。
+        fields = h[:fields].is_a?(Hash) ? h[:fields].to_h.transform_keys(&:to_sym) : {}
+        kind = kinds[fields[:kind].to_s] || kinds['unknown']
         who = h[:actor] || h[:profile]
         when_ms = (h[:at].to_i / 1000).to_i
         stamp = when_ms.positive? ? when_ms.to_s : '—'
         line = case h[:kind].to_s
                when 'MOTION' then HISTORY['proposed']
-               when 'MOTION_SETTLED' then declined?(h[:fields][:accepted]) ? HISTORY['declined'] : HISTORY['accepted']
+               when 'MOTION_SETTLED' then declined?(fields[:accepted]) ? HISTORY['declined'] : HISTORY['accepted']
                when 'MOTION_UNANSWERED' then HISTORY['unanswered']
                end
         next if line.nil?
@@ -150,7 +152,7 @@ module Core
     # 取值只从两处来：契约那张默认表垫底 + 这一档存过的那份盖上来；签署那一行取自账里的 PLAN_SIGNED。
     # 取值怎么写只在这一处（timeFields / units / trueWord / falseWord 都在 agreement.panel 里）。
     # audience-site: 默认值挑选 —— 这一档的受众挑默认那一行（PROFILE-01、PROFILE-02）。
-    def panel(events: [], profile: nil, plans: {})
+    def panel(events: [], profile: nil, plans: {}, usage_access: false)
       stored = plans[profile.to_s] || plans[profile.to_sym] || {}
       plan = Day.default_plan(stored['audience'] || stored[:audience] || 'child',
                               stored['dayType'] || stored[:dayType] || 'schoolday')
@@ -184,8 +186,9 @@ module Core
       lines << persona unless persona.nil?
       # 这台设备带没带题库那一行：措辞出自 contract.contentPack.onDevice 那一处（D82、D84）。
       lines << Content.on_device_line
-      # 这一台的观看时长从哪儿来那一行（D89）：口径在 contract.deviceWatch 那一处。
-      lines << Watch.line
+      # 这一台的观看时长从哪儿来那一行（D89、D92）：口径与来源在 contract.deviceWatch 那一处，
+      # 这一处只递这台现在能不能读使用情况访问——两种现值不许两边各说一句。
+      lines << Watch.line(usage_access: usage_access)
       lines += history_lines(events)
       { 'title' => PANEL['title'], 'lines' => lines, 'foot' => [PANEL['timeSource'], HISTORY['foot']].join(' · '),
         'never' => (PANEL['never'].to_a + HISTORY['never'].to_a).uniq }
