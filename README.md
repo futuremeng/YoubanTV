@@ -82,6 +82,8 @@
 | [`model/`](model/) | 决策表的可执行规范模型（账本、当日方案、约定引擎、执行面、能力登记表、待确认清单、信号源与成组）——生产内核 Kotlin 与之逐条对齐 |
 | [`tools/run-fixtures.rb`](tools/run-fixtures.rb) | 夹具执行器：把 `given`/`when` 喂给模型再判 `expect`；不认识的键一律记「未支持」，不静默跳过 |
 | `ruby tools/tv-status.rb fixtures/commit.yaml COMMIT-04` | 把一轮 `given`/`when` 跑成内核的 `CommitState` JSON —— 电视端将来读的就是这一份（M1.4） |
+| `make check` | 收口那六道门（契约引用、夹具 + 两个内核对齐、装包清单、内容包、探针门槛、设备清单结构）。文档一直在指它，Makefile 是 2026-11-11 才补上的——之前跑出来是 `No rule to make target`（D93） |
+| `sh tools/tv-install-1.0.sh --serial=…` | **装机那一条命令**（adb 那一条走法）：通不通 → 打包 → 装 → 那两格授权 → 起界面 → 跑设备测试，最后这一步不算绿就不算装好。四条走法与「哪一格是脚本给的」写在 [`docs/install.md`](docs/install.md) |
 | `ruby tools/tv-at.rb --serial=…` | **电视端设备测试**：跑 `tools/tv-device.yaml` 那份清单，每步两道——内核侧跑那一条夹具（0 失败、0 未支持），设备侧在真机上显示并自证；`--facts` 只读设备一手事实并说明输入通路现在没人接（`facts/DEVICES.md#F16`） |
 | `ruby tools/tv-present.rb <夹具> <ID> --serial=…` | 把这份结论推到真机上看一眼：**呈现通路演练**，不是设备端界面；通路按「谁认领这类内容」自动选，并用前台窗口 + 像素比对自证，对不上就报错（`facts/DEVICES.md#F14`、`#F15`） |
 | [`fixtures/FORMAT.md`](fixtures/FORMAT.md) | 夹具格式与断言词汇：一条断言只回答一个问题，词汇单一来源 [`fixtures/vocab.yaml`](fixtures/vocab.yaml) |
