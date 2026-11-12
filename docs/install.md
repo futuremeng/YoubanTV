@@ -28,7 +28,7 @@
 
 | 设备 | 序列号 | 系统 | 备注 |
 |---|---|---|---|
-| 康佳 Konka Android TV 9652 | `192.168.1.44:5555`（网络 adb） | Android 13 | 设置里没有「使用情况访问」那一页（`facts/DEVICES.md#F33`），那格只能脚本给 |
+| 康佳 Konka Android TV 9652 | `192.168.1.44:5555`（网络 adb） | Android 13 | 设置里没有系统那个「使用情况访问」开关（`facts/DEVICES.md#F33`），那格只能脚本给 |
 | 锤子 Smartisan OD103 | `bc33c626`（USB） | Android 7 | 同一份 APK、同一套自证 |
 
 ```sh
