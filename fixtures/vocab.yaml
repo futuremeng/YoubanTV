@@ -18,7 +18,7 @@ types:
 
 symbols:
   # 界面与位置
-  surface: [self, panel, devicePage, guidePage, studyPage, panelPage]
+  surface: [self, panel, devicePage, guidePage, studyPage, panelPage, overlay]
   wording: [statusSentence, nextStep, none]
   notify: [none, once]
   effective: [now, nextDay, nextPlanVersion, never]
@@ -221,6 +221,9 @@ fields:
   sessions: {type: list, note: "[{device, fromMs, toMs}]"}
   carried: {type: boolean} # 这一台带不带题库那一条声明（COMMIT-12、D90）
   usageAccess: {type: boolean} # 这台能不能读使用情况访问（DAY-12、D92）
+  noDisturb: {type: boolean} # 这台开没开开发调试态那一个开关（LAYER-15、D94）
+  hourOfDay: {type: integer} # 这台此刻几点（调试态那一个窗口的判据，契约 quietFromHour）
+
   watch: {type: kv, note: "{watchVia: thisScreen|homeAway|otherLaunch, ms: N}——这一段从哪儿来、多长（DAY-11、D89）"}
   scopes: {type: list, values: [read, rules, content, grade, diagnostics, egress]}
   via: {type: symbol, values: [panel, device]}
@@ -350,7 +353,8 @@ kvKeys: [from, to, by, role, action, kind, target, minutes, accepted, verdict, r
   ids, reopened, registryTier, checklistStatusFrom,
   # 这一台的观看时长那一段（DAY-11、D89）：来路与那一段的长度。
   watch, watchVia, watchSource, watchClock, watchNeverCounted, ms,
-  watchTimeSource, watchLineInPanel, watchOneSourcePerDay]
+  watchTimeSource, watchLineInPanel, watchOneSourcePerDay,
+  debugAssembly, overlayFromTier, quietCeiling, pauseAsk, pauseOnlyFromTiers, pausedProbeAssembly]
 
 # 度量名：出现在 value / delta / unchanged 里的字段
 metricNames: [watchedMs, allowanceMs, graceMs, moveFromMs, pauseMs, overMs, roundsDone,

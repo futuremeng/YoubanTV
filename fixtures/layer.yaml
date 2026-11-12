@@ -219,3 +219,65 @@ LAYER-14:
     - name: 冷启动加载完就交回前台，全屏例外只有那两处
       when: { mode: ambient }
       expect: { value: { startupCollapse: true, startupFullScreenForbidden: true, startupExceptions: 2 } }
+
+LAYER-15:
+  spec: [spec/LAYER.md#LAYER-15, docs/DECISIONS.md#D94]
+  # 这一条钉两处：那一层由内核说（surface 里有没有 overlay），与开发调试态那一晚压天花板。
+  # 前两例必须用**同一组数**：不然比的不是这一条——把调试态那一步漏掉也照样绿。
+  given: { profile: "member:kid", watchedMs: 2400000, graceMs: 1800000, inSlot: true,
+           strength: accompanied, modeRequested: focused, capability: { pause: granted } }
+  cases:
+    - name: 不是调试态——落层到了 L2，那一层在内核那份里是允许的
+      given: { noDisturb: false, hourOfDay: 20 }
+      when: { mode: focused }
+      expect: { tier: L2, surface: [self, overlay], mode: focused }
+
+    - name: 调试态且已过十八点——天花板压到 L1.5，那一层不在内核那份里，角标那一条照旧
+      given: { noDisturb: true, hourOfDay: 20 }
+      when: { mode: focused }
+      expect: { tier: L1.5, mode: ambient, status: due, nextAction: quiz,
+               surface: [self], shown: [当前模式与原因] }
+
+    - name: 调试态但才下午三点——窗口外，那一层照旧
+      given: { noDisturb: true, hourOfDay: 15 }
+      when: { mode: focused }
+      expect: { tier: L2, surface: [self, overlay] }
+
+    - name: 调试态而钟点读不到——按在窗口里算，不许读不到就弹那一层
+      given: { noDisturb: true }
+      when: { mode: focused }
+      expect: { tier: L1.5, surface: [self] }
+
+    - name: 调试态不改判定本身——超出约定还是那一句、那一档还是 overdue
+      given: { noDisturb: true, hourOfDay: 21, watchedMs: 3600000, allowanceMs: 1800000 }
+      when: { mode: focused }
+      # 这一例只看「判定本身一个字没改」：超出还是 overdue、到期项还是没有、落点被调试态压住。
+      # 不断言 nextAction——那一条在这组数里本来就由有没有签过决定，与这条无关（断错了会盖住真差异）。
+      expect: { status: overdue, due: null, tier: L1.5, shown: [超出约定分钟数] }
+
+    - name: 调试态只归电视装配管——那张表里没有 mobile
+      expect: { value: { debugAssembly: ['tv'], overlayFromTier: 'L2', quietCeiling: 'L1.5' } }
+
+LAYER-16:
+  spec: [spec/LAYER.md#LAYER-16, docs/DECISIONS.md#D96]
+  # 这一条钉的是「谁有权发那一条请求」：由落层说，不由形态说。
+  # 前两例用同一组数，只换调试态那一个开关——不然比的不是这一条（把落层那条判据漏掉也照样绿）。
+  given: { profile: "member:kid", watchedMs: 2400000, graceMs: 1800000, inSlot: true,
+           strength: accompanied, modeRequested: focused, capability: { pause: granted } }
+  cases:
+    - name: 落层到了浮动层——这一条请求由浮动层发
+      given: { noDisturb: false, hourOfDay: 20 }
+      when: { mode: focused }
+      expect: { tier: L2, value: { pauseAsk: requestPauseThenAnswer, pauseOnlyFromTiers: ['L2', 'L3'] } }
+
+    - name: 落层被压到 L1.5——同一个形态也不发那条请求，屏上仍是 badgeOnly
+      given: { noDisturb: true, hourOfDay: 20 }
+      when: { mode: focused }
+      expect: { tier: L1.5, value: { pauseAsk: badgeOnly } }
+
+    - name: ambient 那一档从来不发——形态没请求，落层也够不着浮动层
+      given: { noDisturb: false, modeRequested: ambient }
+      expect: { mode: ambient, value: { pauseAsk: badgeOnly } }
+
+    - name: 调试那一路停了这件事写在契约里，且只停电视装配（产品结论那条不改）
+      expect: { value: { pausedProbeAssembly: ['tv'] } }

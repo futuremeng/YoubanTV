@@ -63,7 +63,8 @@ object Kernel {
     @JvmStatic
     @JvmOverloads
     fun state(eventsJson: String, planJson: String, profile: String, strength: String, mode: String?,
-                signed: Boolean? = null, carried: Boolean? = null): String {
+                signed: Boolean? = null, carried: Boolean? = null,
+                noDisturb: Boolean? = null, hourOfDay: Int? = null): String {
         motionKind.clear()
         val ledger = Ledger()
         eventsJson.lineSequence().forEach { line ->
@@ -110,8 +111,11 @@ object Kernel {
         // 与那一屏「题库：这台设备没带题库」那一行同一个开关，不在这里开第二处判定。
         val carriedPack = carried
             ?: packCarried()
+        // 开发调试态那两条（LAYER-15、D94）：那一个文件在不在由设备读（这一层读不了应用目录），
+        // 窗口那一条由契约 quietFromHour 说——文件里写着 any 就不送钟点，表示「全天都要」。
         return Json.write(Commit.state(profile, plan, ledger.project(profile), strength, mode, paused, pauseMs,
-            signed = hasSignature, pending = pending, carried = carriedPack))
+            signed = hasSignature, pending = pending, carried = carriedPack,
+            noDisturb = noDisturb ?: false, hour = hourOfDay))
     }
 
     /**

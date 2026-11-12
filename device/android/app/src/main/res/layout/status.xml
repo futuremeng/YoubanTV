@@ -19,6 +19,20 @@
       android:orientation="vertical"
       android:padding="@dimen/screen_padding">
 
+    <!-- 角上那一块（应用内那一条，PET-09）：不吃焦点、不在那一层里、不靠悬浮窗权限。
+         它是读数的一种形状，不是另一条提示：不因为到期才在、也不因为做完就没。
+         单独一段放在链的最上面一段里（高度由它定），不叠在正文上——D87 那一条不变。 -->
+    <ImageView
+        android:id="@+id/petCorner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|top"
+        android:clickable="false"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:importantForAccessibility="no"
+        android:contentDescription="@null" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content">

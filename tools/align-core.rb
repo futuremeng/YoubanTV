@@ -65,6 +65,8 @@ Dir[File.join(ROOT, 'fixtures', '*.yaml')].sort.each do |path|
         'signed' => w.plan_signed?,
         # 这一台带不带题库也是这一轮的输入（COMMIT-12、D90）：不带过去就是两边喂的输入不同。
         'carried' => args[:carried],
+        # 开发调试态那两条也是这一轮的输入（LAYER-15）：不带过去就是两边喂的输入不同。
+        'noDisturb' => given['noDisturb'] == true, 'hourOfDay' => given['hourOfDay'],
         # 挂着一条要受理的动议是这一轮的输入：设备端的确认键能不能生效就靠它（AGREE-11）。
         'pendingMotion' => w.ledger_pending_motion,
         'probeOk' => args[:probe].nil? ? nil : Core::Capability.focused_default_ok?(args[:probe]),

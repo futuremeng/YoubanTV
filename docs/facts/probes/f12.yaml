@@ -113,3 +113,17 @@ devices:
   source: adb
   method: clockCrop
   sessionPaused: 0
+# 这一份只记数据；「电视端那条调试停了」那一个开关在契约里（contract.layering.pauseRequest.probeHalted），
+# 由 fixtures/layer.yaml#LAYER-16 第 4 例钉住——两处不一致就会红，不在这里再存一份。
+halted:
+  assembly: [tv]
+  since: '2026-11-11'
+  decision: D96
+  what: 电视端那条「按 MEDIA_PAUSE 看它停不停」的调试不再跑（tools/f12-adb-probe.sh 对电视的那一路）
+  why: 自家两台各 0/20——这条量的是别的应用听不听话，在同一台上再按一百次也不改变结论，只把开发一次次拉回调试。
+    请求本身改由浮动层那一路发（contract.layering.pauseRequest.onlyFromTiers、spec/LAYER.md#LAYER-16）
+  kept: 已测样本与判定保留在本份与 facts/DEVICES.md#F12；门槛与「停 ambient」那条口径一个字不改
+  restartIf:
+    - 换一台机型
+    - 换一条通路（第三方播放器内按键）
+    - 浮动层那一路在这台上真站得住

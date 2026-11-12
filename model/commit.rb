@@ -18,6 +18,11 @@ module Core
     FORM_TIER = { 'focused' => TIER_ROW.fetch('focused'), 'ambient' => TIER_ROW.fetch('ambient') }.freeze
     STRENGTH_DEFAULT_TIER = CONTRACT_COMMIT_STATE.fetch('strengthDefaultTier').freeze
     STATE_FIELDS = CONTRACT_COMMIT_STATE.fetch('fields').freeze
+    # 那一层从哪一档起才允许出现，与开发调试态那一条：两张表都在契约 layering 那一处（D94）。
+    LAYERING = JSON.parse(File.read(File.expand_path('../contract/contract.json', __dir__))).fetch('layering')
+    OVERLAY_FROM_TIER = LAYERING.fetch('overlay').fetch('fromTier').freeze
+    DEBUG_QUIET = LAYERING.fetch('debug')
+    DEBUG_PAUSE = LAYERING.fetch('pauseRequest')
 
     module_function
 
@@ -32,10 +37,13 @@ module Core
 
     # 内核输出的形状：字段名就是契约 commitState.fields 那一行，电视端读的是这一份（M1.4）。
     def state(profile:, plan:, q:, strength: 'negotiated', mode: nil, motion_state: {}, capability: {},
-              probe: nil, requested: false, signed: true, pending: nil, carried: true)
+              probe: nil, requested: false, signed: true, pending: nil, carried: true,
+              no_disturb: false, hour: nil)
       v = decide(profile: profile, plan: plan, q: q, strength: strength, mode: mode,
                  motion_state: motion_state, capability: capability, probe: probe, requested: requested,
-                 carried: carried)
+                 carried: carried, no_disturb: no_disturb, hour: hour)
+      quiet = no_disturb_active?(no_disturb, hour)
+      tier = quiet ? tier_min(v[:tier].to_s, DEBUG_QUIET.fetch('ceiling').to_s) : v[:tier]
       {
         'status' => v[:status],
         'activeProfile' => profile.to_s == 'none' ? nil : profile.to_s,
@@ -113,10 +121,32 @@ module Core
         'mode' => v[:due]['mode'],
         'deficit' => deficit,
         'window' => { 'earliest' => v[:due]['window'], 'latest' => v[:due]['window'] },
-        'howToAsk' => v[:due]['mode'] == 'focused' ? 'requestPauseThenAnswer' : 'badgeOnly',
+        # 请求暂停那一条由**落层**说，不只由形态说（LAYER-16、D96）：浮动层那一路才发得出去，
+        # 角标与这一屏那一路永远是 badgeOnly。形态说了不算——形态与落层不一致时以落层为准。
+        'howToAsk' => v[:due]['mode'] == 'focused' && pause_ask_ok?(v[:tier]) ? 'requestPauseThenAnswer'
+                                                                             : 'badgeOnly',
         'ruleId' => v[:value]['ruleId'] || 'present',
         'nextAction' => v[:next_action]
       }
+    end
+
+    # 那一层从哪一档起才允许出现（契约 layering.overlay.fromTier 那一处）。
+    # 暂停请求那一条读同一张表的 onlyFromTiers（LAYER-16）：浮动层那一路才发，别处不发。
+    def pause_ask_ok?(tier)
+      Array(DEBUG_PAUSE.fetch('onlyFromTiers')).any? { |t| TIER_ORDER.index(tier.to_s).to_i >= TIER_ORDER.index(t.to_s).to_i }
+    end
+
+    # 那一层从哪一档起才允许出现（契约 layering.overlay.fromTier 那一处）。
+    def overlay_ok?(tier)
+      TIER_ORDER.index(tier.to_s).to_i >= TIER_ORDER.index(OVERLAY_FROM_TIER.to_s).to_i
+    end
+
+    # 开发调试态这一晚生效没有：开关是这台自己的那一个文件，窗口只由契约 quietFromHour 那一格说。
+    # hour 没给（这台说不上钟点，或调试要全天生效）就当在窗口里——不许因为读不到钟就当不在窗口而弹出那一层。
+    def no_disturb_active?(flag, hour)
+      return false unless flag
+
+      hour.nil? || hour.to_i >= DEBUG_QUIET.fetch('quietFromHour').to_i
     end
 
     def tier_min(a, b)
@@ -124,11 +154,28 @@ module Core
     end
 
     # 单一入口：给当日方案 + 四量 + 强度与形态，产出判定与要写的事件。
+    # 两条落层规则在**这一处**收（不在 state 那一步补——那里补的是结论的形状，这两条改的是结论本身）：
+    #   一、开发调试态那一晚这台压到 debug.ceiling（LAYER-15、D94）——它就走原有的天花板那条路，
+    #       于是 focused 站不站得住、shown 那一组、落层，全按同一条天花板来，不在别处再夹一层。
+    #   二、那一层该不该出现写进 surface：落层到了 overlay.fromTier 才有 overlay 这一项（壳层看这一项，不自己判）。
     def decide(profile:, plan:, q:, strength: 'negotiated', mode: nil, motion_state: {}, capability: {},
-               probe: nil, requested: false, carried: true)
+               probe: nil, requested: false, carried: true, no_disturb: false, hour: nil)
+      ceiling = Day.tier_ceiling(strength)
+      quiet = no_disturb_active?(no_disturb, hour)
+      # 调试态那一条走的是**同一条降档路径**（LAYER-08：天花板低了形态就站不住，落点回到 ambient 并写明原因），
+      # 这里不新写第二条规则；ceilingFor 把它递给判定那一步，形态那一判读的是同一个天花板。
+      ceiling = tier_min(ceiling, DEBUG_QUIET.fetch('ceiling').to_s) if quiet
+      v = decide_at(profile: profile, plan: plan, q: q, strength: strength, mode: mode,
+                    motion_state: motion_state, capability: capability, probe: probe, requested: requested,
+                    carried: carried, ceiling: ceiling)
+      v.merge(surface: Array(v[:surface]) + (overlay_ok?(v[:tier]) ? %w[overlay] : []))
+    end
+
+    def decide_at(profile:, plan:, q:, strength: 'negotiated', mode: nil, motion_state: {}, capability: {},
+                  probe: nil, requested: false, carried: true, ceiling: 'L3')
       watched = q['watchedMs'].to_i
       # 天花板由强度定，与身份无关（LAYER-07）；结论里一并给出，界面只读这一个值。
-      out = base.merge(tierCeiling: Day.tier_ceiling(strength))
+      out = base.merge(tierCeiling: ceiling)
       return unselected(out) if profile.to_s == 'none'
 
       if motion_state['pause']
@@ -166,7 +213,8 @@ module Core
         out.merge(status: 'honored', due: nil, tier: tier_for, shown: shown,
                   value: { 'remainingMs' => grace - watched, 'watchedMs' => watched })
       else
-        due_of(out, plan, q, strength, mode, watched, capability, probe, requested, carried: carried)
+        due_of(out, plan, q, strength, mode, watched, capability, probe, requested,
+                 carried: carried, ceiling: ceiling)
       end
     end
 
@@ -188,10 +236,12 @@ module Core
     # 一、强度的天花板低于 focused 的下限 L2；二、实测样本没过 95% 这条线（D36）；
     # 三、走的是默认档、而本机有权能拿不到——显式请求时不看第三条，
     # 因为那时该由使用者负责，而不是让一条无关的能力把他的选择抹掉。
-    def focused_holds?(form:, capability:, probe: nil, requested: false, strength: 'negotiated')
+    def focused_holds?(form:, capability:, probe: nil, requested: false, strength: 'negotiated', ceiling: nil)
       return false unless form.to_s == 'focused'
 
-      ceiling = STRENGTH_DEFAULT_TIER.fetch(strength.to_s, 'L2')
+      # 天花板是传进来的那一个：调试态压过之后的天花板也算天花板（LAYER-15）——站不站得住由同一处判，
+      # 不许这里再读一次强度的那张表，否则会出现「落点 L1.5、形态 focused」那种自己打自己脸的结论。
+      ceiling ||= STRENGTH_DEFAULT_TIER.fetch(strength.to_s, 'L2')
       return false if TIER_ORDER.index(ceiling) < TIER_ORDER.index('L2')
       return false if probe && !Capability.focused_default_ok?(probe)
       form_caps = Capability.enforcement_only(capability)
@@ -202,7 +252,7 @@ module Core
     end
 
     def due_of(out, plan, q, strength, mode, watched, capability = {}, probe = nil, requested = false,
-               carried: true)
+               carried: true, ceiling: nil)
       round_target = plan.fetch('roundTarget', 5).to_i
       move_from = plan['moveFromMs'].to_i
       # 这一档的约定项有哪几类，只由默认值挑选那一处给（PROFILE-11、D76）：清单里没有的种类不出到期项。
@@ -217,7 +267,7 @@ module Core
       # 表的字面：COMMIT-02 是 grace ≤ watched < moveFrom；COMMIT-03 是 watched ≥ moveFrom。
       kind = watched >= move_from && exercise_open ? 'exercise' : 'quiz'
       want = (mode || plan['form'] || 'ambient').to_s
-      ceiling = STRENGTH_DEFAULT_TIER.fetch(strength.to_s, 'L2')
+      ceiling ||= STRENGTH_DEFAULT_TIER.fetch(strength.to_s, 'L2')
       # 这一台答不答得了题（D90）：唯一开关是内容包那一条声明 `contentPack.onDevice.carried`，
       # 由调用方递进来（电视端读契约里那一格，与「题库：这台设备没带题库」那一行同一个开关），
       # 这里不开第二处判定、也不看本机 packs/ 里有没有东西（F37 那条不一致不在这一条里修）。
@@ -225,7 +275,7 @@ module Core
       # 都是这一台兑现不了的承诺——改说题在另一台上做，这一屏只记时长与结论。约定本身一个字不改。
       here = carried || kind != 'quiz'
       want = 'ambient' unless here && focused_holds?(form: want, capability: capability, probe: probe,
-                                                     requested: requested, strength: strength)
+                                                     requested: requested, strength: strength, ceiling: ceiling)
       tier = tier_min(tier_for(due: { 'kind' => kind, 'mode' => want }, next_action: kind), ceiling)
       # 回退规则只有一条：该层必需的能力拿不到，就落到最保守的可用档并在画面里写明原因（LAYER-08）。
       missing = Capability.missing_for(tier, capability)

@@ -132,6 +132,11 @@ class World
     @carried = given.key?('carried') ? !!given['carried'] : true
     @used << 'usageAccess' if given.key?('usageAccess')
     @used << 'carried' if given.key?('carried')
+    # 开发调试态那两条（LAYER-15、D94）：这台开没开那一个开关 + 现在是几点。手机装配不带第一项（契约那条只列 tv）。
+    @no_disturb = !!given['noDisturb']
+    @hour = given['hourOfDay']
+    @used << 'noDisturb' if given.key?('noDisturb')
+    @used << 'hourOfDay' if given.key?('hourOfDay')
     @update_available = given['updateAvailable']
     @used << 'updateAvailable' if given.key?('updateAvailable')
     @used << 'selfGrade' if given.key?('selfGrade')
@@ -934,6 +939,14 @@ class World
         -1
       end,
       'watchOneSourcePerDay' => Core::Watch.one_source_per_day?,
+      # 那一层的起点与开发调试态那一条：值只在契约 layering 那一处，这里把它答给断言（LAYER-15、D94）。
+      'debugAssembly' => Core::Commit::DEBUG_QUIET.fetch('assembly'),
+      # 暂停请求那一条现在是谁在发：浮动层那一路才有，别处一律 badgeOnly（LAYER-16、D96）。
+      'pauseAsk' => (commit_state.dig('due', 'howToAsk') rescue nil),
+      'pauseOnlyFromTiers' => Core::Commit::DEBUG_PAUSE.fetch('onlyFromTiers'),
+      'pausedProbeAssembly' => Core::Commit::DEBUG_PAUSE.fetch('probeHalted').fetch('assembly'),
+      'overlayFromTier' => Core::Commit::OVERLAY_FROM_TIER,
+      'quietCeiling' => Core::Commit::DEBUG_QUIET.fetch('ceiling'),
       'watchNeverCounted' => Core::Watch.never_counted,
       # 手机与电视的直连只为体感与视觉两件事（SENSE-06、D77）：这几项只由契约 link 那一处答。
       # 「这段时间的账」那一页（REPORT-01..04、D78）：三条开关与那批词都由契约 report 那一处答。
@@ -1499,7 +1512,7 @@ class World
   # 模拟那条端点没有第二套算法：现算一遍与这一屏那份逐字段相同，就是同一份语义（DAY-09、PROFILE-07）。
   def endpoints_same_semantics?
     commit_state == Core::Commit.state(**decide_args, signed: plan_signed?,
-                                                    pending: ledger_pending_motion)
+                                                    pending: ledger_pending_motion, **quiet_args)
   end
 
   # 这台设备这一本账见过谁：账里出现过谁就算谁，名字不是设备编的（PROFILE-01、PROFILE-04）。
@@ -1514,7 +1527,13 @@ class World
   end
 
   def commit_state
-    Core::Commit.state(**decide_args, signed: plan_signed?, pending: @ledger.pending_motion(@profile))
+    Core::Commit.state(**decide_args, signed: plan_signed?, pending: @ledger.pending_motion(@profile),
+                       **quiet_args)
+  end
+
+  # 开发调试态那两条只在「算这一屏那份」时用（decide 那条路径不带——它算的是判定本身）。
+  def quiet_args
+    { no_disturb: @no_disturb, hour: @hour }
   end
 
   private
@@ -1675,7 +1694,7 @@ class World
   end
 
   def decide
-    v = Core::Commit.decide(**decide_args)
+    v = Core::Commit.decide(**decide_args, **quiet_args)
     @shown.concat(Array(v[:fallbackReason])) if v[:fallbackReason]
     pick!
     @shown.concat(Core::Sense.display_tokens(signal_source: @signal_source,

@@ -1552,13 +1552,62 @@
   },
   "layering": {
     "overlay": {
-      "x-note": "L3 那一张的位置只在这里定：贴在内容右上角，下边缘不许越过字幕带上沿（spec/LAYER.md#LAYER-13 的呈现那一句）。",
+      "x-note": "L3 那一张的位置只在这里定：贴在内容右上角，下边缘不许越过字幕带上沿（spec/LAYER.md#LAYER-13 的呈现那一句）。fromTier 那一条是**这一层从哪一档起才允许出现**：内核把这条结论写进输出的 surface 里（那一层是不是该出，由内核说，不由壳层看 nextAction 自己判——L1/L1.5 也弹过这一层，那是落层的漏，见 spec/LAYER.md#LAYER-15 与 D94）。",
       "subtitleBandPct": 15,
       "corner": "top-end",
       "spec": [
         "LAYER-13",
         "LAYER-02"
+      ],
+      "fromTier": "L2"
+    },
+    "debug": {
+      "x-note": "开发调试态那一条：**不是产品功能**，是装在开发者这台上的一个开关（设备本地的一个文件），产品那一条落层规则一个字不改——它只把这台这一晚的天花板压到 ceiling 那一档。手机装配不受这条管（assembly 只列 tv）。",
+      "spec": [
+        "LAYER-15"
+      ],
+      "assembly": [
+        "tv"
+      ],
+      "flagFile": "youban-dev-mode.txt",
+      "quietFromHour": 18,
+      "ceiling": "L1.5",
+      "stillOn": [
+        "角标剩余",
+        "当前模式与原因",
+        "那一角"
+      ],
+      "off": [
+        "那一层"
+      ],
+      "never": [
+        "把调试态做成产品功能",
+        "改判定本身",
+        "静默把到期项说成没有"
       ]
+    },
+    "pauseRequest": {
+      "x-note": "「请那一个播放器停一下」这一条请求**只由浮动层那一路发**：落层到了 overlay.fromTier 起才有，角标与这一屏那一路不发（应用自己不按键——以前按它的是调试脚本，见 probeHalted）。",
+      "spec": [
+        "LAYER-16"
+      ],
+      "onlyFromTiers": [
+        "L2",
+        "L3"
+      ],
+      "neverFrom": [
+        "角标",
+        "这一屏"
+      ],
+      "howToAskField": "due.howToAsk",
+      "probeHalted": {
+        "assembly": [
+          "tv"
+        ],
+        "since": "2026-11-11",
+        "decision": "D96",
+        "why": "F12 在自家两台各 0/20（facts/DEVICES.md#F12）：这条量的是别的应用听不听话，在同一台上反复按不改变结论，只把开发一次次拉回调试。样本与判定保留，不再重跑；要重跑得换一台或换通路（D43：机型事实只能实测）。"
+      }
     }
   },
   "panel": {
@@ -2026,7 +2075,29 @@
       "以前"
     ],
     "personasWhere": "只读那一屏那一行（AGREE-14）与那一小块自己；L3 那一张不加字——那里只有内核那一句（PET-05）",
-    "personaRow": "这一角：{label} —— {line}"
+    "personaRow": "这一角：{label} —— {line}",
+    "inPlace": {
+      "x-note": "角上那一块的**应用内**那一条（PET-09）：这一屏在前台时它就在这一角，不靠那一层、不靠那一个权限。它是读数的一种形状，不是一条提示——所以它不因为到期而出现、也不因为做完而消失。",
+      "spec": [
+        "PET-09"
+      ],
+      "surface": "self",
+      "alwaysWhileForeground": true,
+      "notByDue": true,
+      "focusable": false,
+      "overlapSubtitleBand": false,
+      "usesSameMeasuredList": true,
+      "never": [
+        "吃焦点",
+        "入场动画",
+        "声音",
+        "震动",
+        "盖住字幕带",
+        "因为权限没有就冒充那一层",
+        "自己成为一条提示"
+      ],
+      "framesFrom": "pet.appearance.idleFrames / frameIntervalMs 那两格（帧只有一处定义，这里不重复一份）"
+    }
   },
   "deviceScreen": {
     "x-note": "这一屏的排布契约：三个全屏界面（状态那一屏、首启那六步、只读那一屏）共用同一份排布，所以排布的规矩只有一处（D87）。",
@@ -2046,9 +2117,15 @@
   },
   "deviceWatch": {
     "x-note": "这一台设备的观看时长从哪儿来（D89、D92）：口径与来源只在这里写一处，两个内核与只读那一屏都从这一处取。",
-    "spec": ["DAY-11", "DAY-12"],
+    "spec": [
+      "DAY-11",
+      "DAY-12"
+    ],
     "how": "handoff",
-    "timeSourceOrder": ["usageStats", "handoff"],
+    "timeSourceOrder": [
+      "usageStats",
+      "handoff"
+    ],
     "timeSources": [
       {
         "id": "usageStats",
@@ -2068,9 +2145,21 @@
     "oneSourcePerDay": true,
     "notCounted": "不经过这一屏打开的那一段（包括直接按 HOME 走开、别人拉起的播放）",
     "via": [
-      { "id": "thisScreen", "name": "从这一屏打开那一个 app，到回到这一屏", "counted": true },
-      { "id": "homeAway", "name": "没经这一屏：人自己按 HOME 走开那一段", "counted": false },
-      { "id": "otherLaunch", "name": "没经这一屏：别人或系统拉起的那一段播放", "counted": false }
+      {
+        "id": "thisScreen",
+        "name": "从这一屏打开那一个 app，到回到这一屏",
+        "counted": true
+      },
+      {
+        "id": "homeAway",
+        "name": "没经这一屏：人自己按 HOME 走开那一段",
+        "counted": false
+      },
+      {
+        "id": "otherLaunch",
+        "name": "没经这一屏：别人或系统拉起的那一段播放",
+        "counted": false
+      }
     ],
     "why": "电视端的 WATCHED 以前只能从调试口打进来，设备自己不动就谈不上拿回家能用；音轨那两条读数在这台电视上量不出来（facts/DEVICES.md#F40），拿它当判据就是猜。前台交接是这台设备上唯一一条我们自己算得出的事实——口径要如实说：不经过这一屏的那一段，账上没有。D92 补的另一条腿是使用情况访问：它有**补算**这个性质，本应用不起常驻进程（D62）也能把今天那一段算出来——这是那条取舍能成立的前提；那条权限没给就回handoff 那一条（facts/DEVICES.md#F41）。"
   }

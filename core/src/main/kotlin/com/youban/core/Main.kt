@@ -111,6 +111,9 @@ object Main {
             // 设备端不是这个默认：Kernel.state 那一条路径默认读契约 contentPack.onDevice.carried 那一格。
             // 开关只在那一格，内核里不开第二处判定；要跑「带不了题」那一种就显式带 carried。
             carried = job["carried"] as? Boolean ?: true,
+            // 开发调试态那两条（LAYER-15）：这台开没开那个开关 + 现在是几点。手机那一条不会带第一项。
+            noDisturb = job["noDisturb"] as? Boolean ?: false,
+            hour = (job["hourOfDay"] as? Number)?.toInt(),
             pending = (job["pendingMotion"] as? Map<*, *>)?.let { m ->
                 LinkedHashMap<String, Any>().also { o -> m.forEach { (kk, vv) -> o[kk.toString()] = vv as Any } }
             }

@@ -46,7 +46,8 @@
 在 `SURFACE_SKIP` 里：它们必然含有那批词，扫它们等于自己抓自己。
 
 - 测试：fixtures/pet.yaml#PET-04b
-- 依据：`docs/DECISIONS.md#D83`
+- 依据：`docs/DECISIONS.md#D83`、`D94`
+
 
 ### PET-05 呈现：它不是一条通道
 - 只在 L3 那一角，与内核那句结论**同一张卡**；不重叠字幕带（`LAYER-03`）、不抢焦点（`LAYER-10`）。

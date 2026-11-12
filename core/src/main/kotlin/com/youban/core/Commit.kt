@@ -52,17 +52,21 @@ object Commit {
         probeOk: Boolean? = null,
         l2Complete: Boolean? = null,
         anyEnforcementUnknown: Boolean? = null,
-        requested: Boolean = false
+        requested: Boolean = false,
+        ceiling: String? = null
     ): Boolean {
         if (form != "focused") return false
-        val ceiling = strengthDefaultTier.getOrDefault(strength, "L2")
-        if (TIER_ORDER.indexOf(ceiling) < TIER_ORDER.indexOf(tierRow.getValue("focused"))) return false
+        // 天花板是传进来的那一个：调试态压过之后的天花板也算天花板（LAYER-15）。这里不许再读一次
+        // 强度那张表，否则会出现「落点 L1.5、形态 focused」那种自己打自己脸的结论。
+        val ceiling2 = ceiling ?: strengthDefaultTier.getOrDefault(strength, "L2")
+        if (TIER_ORDER.indexOf(ceiling2) < TIER_ORDER.indexOf(tierRow.getValue("focused"))) return false
         if (probeOk == false) return false
         if (l2Complete == false) return false
         if (requested) return true
         return anyEnforcementUnknown != true
     }
 
+    /** 单一入口的外层：两条落层规则在这一处收（与 model/commit.rb 的 decide 同一处，D94、LAYER-15）。 */
     fun decide(
         profile: String,
         plan: Map<String, Any>,
@@ -75,15 +79,45 @@ object Commit {
         probeOk: Boolean? = null,
         requested: Boolean = false,
         signed: Boolean = true,
-        pending: Map<String, Any?>? = null
-    ,
-        carried: Boolean = true): Map<String, Any?> {
+        pending: Map<String, Any?>? = null,
+        carried: Boolean = true,
+        noDisturb: Boolean = false,
+        hour: Int? = null
+    ): Map<String, Any?> {
+        val quiet = noDisturbActive(noDisturb, hour)
+        val ceiling = if (quiet) Day.tierMin(Day.tierCeiling(strength), debugQuiet().getValue("ceiling").toString())
+        else Day.tierCeiling(strength)
+        val v = decideAt(profile, plan, q, strength, mode, paused, pauseMs, caps, probeOk, requested, signed,
+            pending, carried, ceiling)
+        // 那一层该不该出现由这里说：落层到了 overlay.fromTier 才有 overlay 这一项（壳层看这一项，不自己判）。
+        @Suppress("UNCHECKED_CAST")
+        val surface = (v["surface"] as List<*>) +
+            if (overlayOk(v["tier"].toString())) listOf("overlay") else emptyList<String>()
+        return v + mapOf("surface" to surface)
+    }
+
+    private fun decideAt(
+        profile: String,
+        plan: Map<String, Any>,
+        q: Map<String, Long>,
+        strength: String = "negotiated",
+        mode: String? = null,
+        paused: Boolean = false,
+        pauseMs: Long = 0,
+        caps: CapabilityView? = null,
+        probeOk: Boolean? = null,
+        requested: Boolean = false,
+        signed: Boolean = true,
+        pending: Map<String, Any?>? = null,
+        carried: Boolean = true,
+        ceiling: String
+    ): Map<String, Any?> {
         val watched = q["watchedMs"] ?: 0
         val out = linkedMapOf<String, Any?>(
             "status" to "honored", "due" to null, "tier" to tierFor(), "next_action" to null,
             "wording" to null, "surface" to listOf("self"), "events" to emptyList<String>(),
             "shown" to emptyList<String>(), "value" to emptyMap<String, Any?>(), "blocked" to false,
-            "tierCeiling" to Day.tierCeiling(strength), "fallbackReason" to null, "mode" to null, "sentence" to "honored"
+            "tierCeiling" to ceiling, "fallbackReason" to null, "mode" to null, "sentence" to "honored"
         )
         if (profile == "none") {
             // 未选身份：只落账不判定，也不发任何邀请（COMMIT-11）。
@@ -130,7 +164,7 @@ object Commit {
                 "value" to mapOf("remainingMs" to grace - watched, "watchedMs" to watched)
             )
         }
-        return dueOf(out, plan, q, strength, mode, watched, caps, probeOk, requested, carried)
+        return dueOf(out, plan, q, strength, mode, watched, caps, probeOk, requested, carried, ceiling)
     }
 
     private fun complete(caps: CapabilityView?, tier: String) = caps?.completeFor(tier) ?: true
@@ -145,7 +179,8 @@ object Commit {
         caps: CapabilityView?,
         probeOk: Boolean?,
         requested: Boolean,
-        carried: Boolean
+        carried: Boolean,
+        ceiling: String
     ): Map<String, Any?> {
         val roundTarget = Day.num(plan.getOrDefault("roundTarget", 5)).toInt()
         val moveFrom = Day.num(plan["moveFromMs"])
@@ -163,14 +198,15 @@ object Commit {
         // 表的字面：COMMIT-02 是 grace ≤ watched < moveFrom；COMMIT-03 是 watched ≥ moveFrom。
         val kind = if (watched >= moveFrom && exerciseOpen) "exercise" else "quiz"
         var want = (mode ?: plan["form"] ?: "ambient").toString()
-        val ceiling = strengthDefaultTier.getOrDefault(strength, "L2")
+        // 天花板由 decideAt 递下来（调试态压过的那一个就是它）：这里不再读强度那张表（LAYER-15）。
         // 这一台答不答得了题（D90）：唯一开关是内容包那一条声明 `contentPack.onDevice.carried`，由调用方
         // 递进来（设备端读契约里那一格，与「题库：这台设备没带题库」那一行同一个开关）。带不了题库就不把
         // 题目摆成这台答得了的到期项——「还差 N 题」与角标上那个剩余题数都是兑现不了的承诺。同一处判定，
         // 结论记在 verdict 的 answerable 上，dueShape 那边只看它，不再看第二处开关。
         val here = carried || kind != "quiz"
         val l2Complete = complete(caps, tierRow.getValue("focused"))
-        if (!here || !focusedHolds(want, strength, probeOk, l2Complete, anyEnforcementUnknown = !l2Complete, requested = requested)) {
+        if (!here || !focusedHolds(want, strength, probeOk, l2Complete, anyEnforcementUnknown = !l2Complete,
+                requested = requested, ceiling = ceiling)) {
             want = tierRow.getValue("ambient").let { want = want; false }
                 .let { tierRow.get("ambient")?.let { _ -> "ambient" } ?: want }
         }
@@ -218,15 +254,19 @@ object Commit {
         signed: Boolean = true,
         pending: Map<String, Any?>? = null
     ,
-        carried: Boolean = true): Map<String, Any?> {
-        val v = decide(profile, plan, q, strength, mode, paused, pauseMs, caps, probeOk, requested,
-            carried = carried)
+        carried: Boolean = true,
+        noDisturb: Boolean = false,
+        hour: Int? = null
+    ): Map<String, Any?> {
+        val v = decide(profile, plan, q, strength, mode, paused, pauseMs, caps, probeOk, requested, signed,
+            pending, carried, noDisturb, hour)
+        val tier = v["tier"]
         return linkedMapOf<String, Any?>(
             "status" to v["status"],
             "activeProfile" to if (profile == "none") null else profile,
             "planVersion" to Day.num(plan.getOrDefault("planVersion", 1)),
             "due" to dueShape(v, plan, q),
-            "tier" to v["tier"],
+            "tier" to tier,
             "tierCeiling" to v["tierCeiling"],
             // 一份签过的约定都没有：下一步就是去把它立起来，界面上仍是 L1 那一行 + 常驻一栏（AGREE-01、AGREE-04）。
             "nextAction" to if (!signed && v["due"] == null) "agreement" else v["next_action"],
@@ -304,11 +344,40 @@ object Commit {
             "mode" to due["mode"],
             "deficit" to linkedMapOf("kind" to unit, "unit" to unit, "amount" to amount),
             "window" to mapOf("earliest" to due["window"], "latest" to due["window"]),
-            "howToAsk" to if (due["mode"] == "focused") "requestPauseThenAnswer" else "badgeOnly",
+            // 请求暂停那一条由落层说，不只由形态说（LAYER-16、D96）：浮动层那一路才发得出去。
+            "howToAsk" to if (due["mode"] == "focused" && pauseAskOk(v["tier"].toString())) "requestPauseThenAnswer"
+            else "badgeOnly",
             "ruleId" to (value["ruleId"] ?: "present"),
             "nextAction" to v["next_action"]
         )
     }
 
     private fun indexOf(tier: String) = TIER_ORDER.indexOf(tier)
+
+    /** layering 那两张表（那一层的起点、开发调试态那一条）——都在契约那一处，这里只读。 */
+    @Suppress("UNCHECKED_CAST")
+    private fun layering(): Map<String, Any?> =
+        (Json.parse(File(contractPath).readText()) as Map<String, Any?>)["layering"] as Map<String, Any?>
+
+    /** 暂停请求只由浮动层那一路发（契约 layering.pauseRequest.onlyFromTiers，LAYER-16、D96）。 */
+    private fun pauseAskOk(tier: String): Boolean {
+        @Suppress("UNCHECKED_CAST")
+        val from = (layering()["pauseRequest"] as Map<String, Any?>)["onlyFromTiers"] as List<*>
+        return from.any { TIER_ORDER.indexOf(tier) >= TIER_ORDER.indexOf(it.toString()) }
+    }
+
+    private fun overlayOk(tier: String): Boolean {
+        val from = (layering()["overlay"] as Map<*, *>)["fromTier"].toString()
+        return TIER_ORDER.indexOf(tier) >= TIER_ORDER.indexOf(from)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun debugQuiet() = layering()["debug"] as Map<String, Any?>
+
+    /** 调试态这一晚生效没有：窗口只由 quietFromHour 那一格说；钟点没给就当在窗口里（不许读不到就当不在）。 */
+    private fun noDisturbActive(flag: Boolean, hour: Int?): Boolean {
+        if (!flag) return false
+        val from = debugQuiet()["quietFromHour"].toString().toInt()
+        return hour == null || hour >= from
+    }
 }

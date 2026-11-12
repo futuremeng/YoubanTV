@@ -47,6 +47,11 @@ public class MainActivity extends Activity {
     /** 这台能不能读使用情况访问的自证那一份（DAY-12、D92）：设备自检拿它对 appops 那一格。 */
     static final String USAGE_ACCESS_NAME = "youban-usage-access.json";
     static final String AUTOLAUNCH_NAME = "youban-autolaunch.txt";
+    /**
+     * 开发调试态那一个文件：名字不写在这里，从契约 layering.debug.flagFile 那一格读（LAYER-15、D94）。
+     * 内容两种：空或 quiet = 只在契约那个窗口（十八点以后）生效；any = 全天生效（白天也要验这一条）。
+     */
+    static final String DEV_MODE_FALLBACK = "youban-dev-mode.txt";
     /** 启动形态的自证：这一轮缩没缩、隔了多少毫秒、那一个应用拉起成没成（LAYER-14、设备自检第 11 道）。 */
     static final String STARTUP_NAME = "youban-startup.json";
     /** 这一屏现值（「读不完」这件事的自检凭据，D87）：设备自检那第 13 道读它。 */
@@ -71,6 +76,12 @@ public class MainActivity extends Activity {
     private TextView badge;
     private TextView foot;
     private TextView panels;
+    /** 角上那一块（应用内那一条，PET-09）：它不吃焦点、不靠那一层，这一屏在它就在这角上。 */
+    private android.widget.ImageView petCorner;
+    private String[] petInFrames;
+    private int petInFrame;
+    private long petInTicks;
+    private static final String PET_CORNER_NAME = "youban-petcorner.json";
     private android.widget.ScrollView screen;
     private String footBase = ""; // foot 本来说的那句；补那半句之前先存着，不在两处各拼一遍
 
@@ -108,6 +119,8 @@ public class MainActivity extends Activity {
         badge = (TextView) findViewById(R.id.badge);
         foot = (TextView) findViewById(R.id.foot);
         panels = (TextView) findViewById(R.id.panels);
+        petCorner = (android.widget.ImageView) findViewById(R.id.petCorner);
+        renderPetCorner(); // 这一屏在前台它就在这角上（PET-09）：不靠那一层，也不等到期项
         // 字形这一层现在不干预：这台机器上无论用系统族名、设备自带的 .otf/.ttc、还是随包带的字体，
         // 屏幕上都是「每个字同一个字形」，而换一个字体那个字形跟着变——就是每个字都落到了那个字体的
         // .notdef。也就是说：到达 TextView 的码位不是 dex 里那串汉字（dex 里的字节已逐字核过）。
@@ -304,7 +317,11 @@ public class MainActivity extends Activity {
         try {
             String state = stateJson();
             String action = field(state, "nextAction", "");
-            if (!action.isEmpty() && !"agreement".equals(action) && !"none".equals(action)) {
+            // 这一层出不出由内核说（LAYER-15、D94）：看它给的 surface 里有没有 overlay 这一项，
+            // 不看 nextAction 自己判——以前就是看 nextAction 判的，于是 L1.5（只该一个角标）也弹过全屏那一张。
+            // 开发调试态那一晚内核会把这一项拿掉（天花板压到 L1.5），角标与常驻那一栏照旧。
+            if (!action.isEmpty() && !"agreement".equals(action) && !"none".equals(action)
+                    && surfaceHas(state, "overlay")) {
                 said = field(state, "text", "");
                 if (said.isEmpty()) {
                     said = null;
@@ -689,6 +706,127 @@ public class MainActivity extends Activity {
     }
 
     /** 结论在设备上算出来：事件账 + 当日方案 → 内核。别人算好推上来的那份只当调试兜底。 */
+    /** 内核那份的 surface 里有没有那一项（那一层该不该出只看这一项）。 */
+    private static boolean surfaceHas(String json, String want) {
+        int at = json == null ? -1 : json.indexOf("\"surface\":[");
+        if (at < 0) {
+            return false;
+        }
+        int end = json.indexOf(']', at);
+        return end > at && json.substring(at, end).contains("\"" + want + "\"");
+    }
+
+    /**
+     * 角上那一块的应用内那一条（PET-09、D95）：这一屏在前台时它就在这一角——不靠悬浮窗权限、
+     * 不在那一层里，也不因为有没有到期项而出现或消失（它是读数的一种形状，不是另一条提示）。
+     * 无阻断：不吃焦点、不叠在正文上（它自己一段，D87 那条竖链）、不响不动画不弹跳。
+     */
+    private void renderPetCorner() {
+        if (petCorner == null) {
+            return;
+        }
+        String name = petName();
+        lastPetName = name;
+        petInFrames = name == null ? null : PetArt.frames(this, name);
+        if (petInFrames == null || petInFrames.length == 0) {
+            petCorner.setImageDrawable(null);
+            petCorner.post(new Runnable() {
+                @Override
+                public void run() {
+                    writePetCorner();
+                }
+            });
+            return;
+        }
+        petCorner.setFocusable(false);
+        petCorner.setClickable(false);
+        nextPetFrame();
+    }
+
+    /** 一帧：两帧之间按契约那一格隔着一秒——一次呼吸，不是弹跳（PET-07）。 */
+    private void nextPetFrame() {
+        try {
+            petCorner.setImageBitmap(android.graphics.BitmapFactory.decodeStream(
+                    getAssets().open("pets/" + petInFrames[petInFrame % petInFrames.length])));
+        } catch (Exception ignored) {
+            // 图没解出来就是没有那一块：不重试、不提示（PET-06 那一条的同一家族）。
+            petCorner.setImageDrawable(null);
+        }
+        petInFrame++;
+        petInTicks++;
+        petCorner.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                nextPetFrame();
+            }
+        }, PetArt.intervalMs(this));
+        petCorner.post(new Runnable() {
+            @Override
+            public void run() {
+                writePetCorner();
+            }
+        });
+    }
+
+    /** 那一角的现值写下来给设备自检读：画了哪一只、矩形、帧走了几步、焦点在不在它身上、压没压字幕带。 */
+    private void writePetCorner() {
+        int[] r = new int[4];
+        if (petCorner.getDrawable() != null) {
+            int[] loc = new int[2];
+            petCorner.getLocationOnScreen(loc);
+            r = new int[] {loc[0], loc[1], loc[0] + petCorner.getWidth(), loc[1] + petCorner.getHeight()};
+        }
+        int h = getResources().getDisplayMetrics().heightPixels;
+        int pct = 15; // 字幕带那一条只由契约 layering.overlay.subtitleBandPct 那一格说
+        try {
+            pct = new org.json.JSONObject(read(path(this, CONTRACT_NAME, true)))
+                    .getJSONObject("layering").getJSONObject("overlay").optInt("subtitleBandPct", 15);
+        } catch (Exception ignored) {
+            // 契约读不出就按 15% 算：这一格只是自证的参照，不是判定
+        }
+        int bandTop = h * (100 - pct) / 100;
+        write(path(this, PET_CORNER_NAME, true),
+                "{\"drawn\":" + (lastPetName == null ? "null" : "\"" + lastPetName + "\"")
+                + ",\"why\":\"" + oneLine(petWhy) + "\""
+                + ",\"rect\":" + (r[2] == 0 ? "null" : "[" + r[0] + "," + r[1] + "," + r[2] + "," + r[3] + "]")
+                + ",\"frames\":" + (petInFrames == null ? 0 : petInFrames.length)
+                + ",\"ticks\":" + petInTicks
+                + ",\"frame\":" + (petInFrames == null ? 0 : petInFrame % petInFrames.length)
+                + ",\"focusable\":" + petCorner.isFocusable()
+                + ",\"hasFocus\":" + petCorner.hasFocus()
+                + ",\"subtitleBandTop\":" + bandTop
+                + ",\"overlapSubtitleBand\":" + (r[3] > bandTop)
+                + ",\"surface\":\"self\"}\n");
+    }
+
+    private String lastPetName;
+
+    private static String oneLine(String s) {
+        return s == null ? "" : s.replace("\\", "/").replace("\"", "'").replace("\n", " | ");
+    }
+
+    /** 开发调试态那一个文件里写了什么（没这个文件就是 null）；文件名从契约读，不重复写一遍。 */
+    private String devMode() {
+        try {
+            String name = new org.json.JSONObject(read(path(this, CONTRACT_NAME, true)))
+                    .getJSONObject("layering").getJSONObject("debug").optString("flagFile", DEV_MODE_FALLBACK);
+            if (name.isEmpty()) {
+                name = DEV_MODE_FALLBACK;
+            }
+            String v = read(path(this, name, false));
+            if (v == null) {
+                v = read(PUBLIC_DIR + "/" + name); // 装机脚本往外部目录写那一份，不用重编 APK
+            }
+            return v == null ? null : v.trim();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int hourOfDay() {
+        return java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+    }
+
     private String stateJson() {
         String plan = read(path(this, PLAN_NAME, false));
         if (plan == null) {
@@ -703,7 +841,12 @@ public class MainActivity extends Activity {
         // adb 塞进来的那份（STATE_NAME）不再当结论用——它只在这台设备上算不出来时当排版兜底。
         try {
             String events = read(path(this, EVENTS_NAME, false));
-            String local = Kernel.state(events == null ? "" : events, plan, profile(), strength(), null);
+            // 开发调试态那两条递过去（LAYER-15）：文件在不在与现在是几点。这一层不自己判窗口——
+            //  quietFromHour 那一格在契约那一处，窗口那条规则只由内核答。
+            boolean quiet = devMode() != null;
+            Integer hour = "any".equals(devMode()) ? null : Integer.valueOf(hourOfDay());
+            String local = Kernel.state(events == null ? "" : events, plan, profile(), strength(), null,
+                    null, null, quiet ? Boolean.TRUE : Boolean.FALSE, hour);
             debugSource = null;
             displayed = local;
             write(path(this, STATE_OUT_NAME, true), local); // 给设备测试读回去比一遍

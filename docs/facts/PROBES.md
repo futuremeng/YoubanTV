@@ -136,3 +136,9 @@ tools/probe-record.rb --fact=f12 --device="Mi TV Master" --player=third-party \
 
 `source` 只能是 `adb` 或 `manual`。拿仿真、公开评测或「估计值」当样本，`probe-gate.sh` 直接判红；
 模拟数据只能用来验证代码路径，不能用来抬默认档。缺数据就把默认档留在最保守一侧，别替用户猜机型。
+
+## F12 那条调试现在停在哪（D96）
+停的是**调试那一路**：不再在同一台电视上反复按 `MEDIA_PAUSE`（`tools/f12-adb-probe.sh` 对电视的那一路）。
+判定、门槛、样本、`focused → ambient` 那条口径一个字没改。机器可见的开关在
+`contract.layering.pauseRequest.probeHalted`（由 `fixtures/layer.yaml#LAYER-16` 第 4 例钉住只停电视装配）；
+请求本身的口径在 `spec/LAYER.md#LAYER-16`：**只有浮动层那一路发得出去**。
