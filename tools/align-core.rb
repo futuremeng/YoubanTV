@@ -63,6 +63,8 @@ Dir[File.join(ROOT, 'fixtures', '*.yaml')].sort.each do |path|
         'requested' => args[:requested],
         # 有没有一份签过的约定是这一轮的输入：不带过去就是两边喂的输入不同（AGREE-01）。
         'signed' => w.plan_signed?,
+        # 这一台带不带题库也是这一轮的输入（COMMIT-12、D90）：不带过去就是两边喂的输入不同。
+        'carried' => args[:carried],
         # 挂着一条要受理的动议是这一轮的输入：设备端的确认键能不能生效就靠它（AGREE-11）。
         'pendingMotion' => w.ledger_pending_motion,
         'probeOk' => args[:probe].nil? ? nil : Core::Capability.focused_default_ok?(args[:probe]),

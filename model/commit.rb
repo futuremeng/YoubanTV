@@ -32,9 +32,10 @@ module Core
 
     # 内核输出的形状：字段名就是契约 commitState.fields 那一行，电视端读的是这一份（M1.4）。
     def state(profile:, plan:, q:, strength: 'negotiated', mode: nil, motion_state: {}, capability: {},
-              probe: nil, requested: false, signed: true, pending: nil)
+              probe: nil, requested: false, signed: true, pending: nil, carried: true)
       v = decide(profile: profile, plan: plan, q: q, strength: strength, mode: mode,
-                 motion_state: motion_state, capability: capability, probe: probe, requested: requested)
+                 motion_state: motion_state, capability: capability, probe: probe, requested: requested,
+                 carried: carried)
       {
         'status' => v[:status],
         'activeProfile' => profile.to_s == 'none' ? nil : profile.to_s,
@@ -93,7 +94,12 @@ module Core
       return nil unless v[:due]
 
       kind = v[:due]['kind']
-      deficit = if kind == 'quiz'
+      # 答不了题的那一台不给这个数（D90）：那一个「还差几题」一旦进了 due 的形状，
+      # 壳层怎么显示都会漏出来——把数按「没有」给，界面上就没有可摆的题数。
+      # 这一条跟着 due_of 那一步的结论走（同一个判定，不在这里看第二处的开关）。
+      deficit = if kind == 'quiz' && v[:answerable] == false
+                  { 'kind' => 'none', 'unit' => 'none', 'amount' => 0 }
+                elsif kind == 'quiz'
                   { 'kind' => 'questions', 'unit' => 'questions',
                     'amount' => [plan.fetch('roundTarget', 5).to_i - q['answeredInTask'].to_i, 0].max }
                 elsif kind == 'exercise'
@@ -119,7 +125,7 @@ module Core
 
     # 单一入口：给当日方案 + 四量 + 强度与形态，产出判定与要写的事件。
     def decide(profile:, plan:, q:, strength: 'negotiated', mode: nil, motion_state: {}, capability: {},
-               probe: nil, requested: false)
+               probe: nil, requested: false, carried: true)
       watched = q['watchedMs'].to_i
       # 天花板由强度定，与身份无关（LAYER-07）；结论里一并给出，界面只读这一个值。
       out = base.merge(tierCeiling: Day.tier_ceiling(strength))
@@ -160,7 +166,7 @@ module Core
         out.merge(status: 'honored', due: nil, tier: tier_for, shown: shown,
                   value: { 'remainingMs' => grace - watched, 'watchedMs' => watched })
       else
-        due_of(out, plan, q, strength, mode, watched, capability, probe, requested)
+        due_of(out, plan, q, strength, mode, watched, capability, probe, requested, carried: carried)
       end
     end
 
@@ -195,7 +201,8 @@ module Core
       !form_caps.values.any? { |v| Capability.fallback_for(v) == :fallback }
     end
 
-    def due_of(out, plan, q, strength, mode, watched, capability = {}, probe = nil, requested = false)
+    def due_of(out, plan, q, strength, mode, watched, capability = {}, probe = nil, requested = false,
+               carried: true)
       round_target = plan.fetch('roundTarget', 5).to_i
       move_from = plan['moveFromMs'].to_i
       # 这一档的约定项有哪几类，只由默认值挑选那一处给（PROFILE-11、D76）：清单里没有的种类不出到期项。
@@ -211,8 +218,14 @@ module Core
       kind = watched >= move_from && exercise_open ? 'exercise' : 'quiz'
       want = (mode || plan['form'] || 'ambient').to_s
       ceiling = STRENGTH_DEFAULT_TIER.fetch(strength.to_s, 'L2')
-      want = 'ambient' unless focused_holds?(form: want, capability: capability, probe: probe,
-                                             requested: requested, strength: strength)
+      # 这一台答不答得了题（D90）：唯一开关是内容包那一条声明 `contentPack.onDevice.carried`，
+      # 由调用方递进来（电视端读契约里那一格，与「题库：这台设备没带题库」那一行同一个开关），
+      # 这里不开第二处判定、也不看本机 packs/ 里有没有东西（F37 那条不一致不在这一条里修）。
+      # 带不了题库就不把题目摆成这台答得了的到期项：那句「还差 N 题」与角标上那个剩余题数，
+      # 都是这一台兑现不了的承诺——改说题在另一台上做，这一屏只记时长与结论。约定本身一个字不改。
+      here = carried || kind != 'quiz'
+      want = 'ambient' unless here && focused_holds?(form: want, capability: capability, probe: probe,
+                                                     requested: requested, strength: strength)
       tier = tier_min(tier_for(due: { 'kind' => kind, 'mode' => want }, next_action: kind), ceiling)
       # 回退规则只有一条：该层必需的能力拿不到，就落到最保守的可用档并在画面里写明原因（LAYER-08）。
       missing = Capability.missing_for(tier, capability)
@@ -224,12 +237,21 @@ module Core
       end
       extra = { 'playerPaused' => missing.empty?, 'resumedAfterAnswer' => missing.empty?, 'retried' => false }
       extra['tierCeilingLifted'] = false if want == 'ambient' && ceiling == 'L3'
-      shown = want == 'focused' ? %w[约定 该做的事 窗口期] : %w[角标剩余 当前模式与原因]
-      out.merge(status: 'due', sentence: want == 'focused' ? 'dueFocused' : 'dueAmbient',
+      # 答不了题那一台也不把角标上那个剩余题数摆上去：那是同一句兑现不了的承诺换了个位置。
+      shown = if !here
+                %w[当前模式与原因]
+              elsif want == 'focused'
+                %w[约定 该做的事 窗口期]
+              else
+                %w[角标剩余 当前模式与原因]
+              end
+      out.merge(status: 'due', answerable: here,
+                sentence: here ? (want == 'focused' ? 'dueFocused' : 'dueAmbient') : 'dueNoPack',
                 tier: tier, mode: want, next_action: kind, tierCeiling: ceiling,
                 wording: want == 'focused' ? 'nextStep' : 'statusSentence',
                 due: { 'kind' => kind, 'mode' => want,
-                       'deficit' => kind == 'quiz' ? 'questions' : 'reps',
+                       'deficit' => (here && kind == 'quiz' ? 'questions' : nil) ||
+                                    (kind == 'exercise' ? 'reps' : 'none'),
                        'window' => 'present' },
                 events: [], shown: shown, fallbackReason: fallback,
                 value: { 'ruleId' => 'present', 'watchedMs' => watched }.merge(extra))

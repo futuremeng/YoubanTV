@@ -63,7 +63,7 @@ object Kernel {
     @JvmStatic
     @JvmOverloads
     fun state(eventsJson: String, planJson: String, profile: String, strength: String, mode: String?,
-                signed: Boolean? = null): String {
+                signed: Boolean? = null, carried: Boolean? = null): String {
         motionKind.clear()
         val ledger = Ledger()
         eventsJson.lineSequence().forEach { line ->
@@ -106,8 +106,12 @@ object Kernel {
             val kind = motionKind[e] ?: e.fields["kind"]?.toString()
             if (kind != null && settledKinds.contains(kind)) null else mapOf("kind" to (kind ?: ""))
         }
+        // 这一台带不带题库（D90）：设备端没另外说，就读契约 contentPack.onDevice.carried 那一格——
+        // 与那一屏「题库：这台设备没带题库」那一行同一个开关，不在这里开第二处判定。
+        val carriedPack = carried
+            ?: packCarried()
         return Json.write(Commit.state(profile, plan, ledger.project(profile), strength, mode, paused, pauseMs,
-            signed = hasSignature, pending = pending))
+            signed = hasSignature, pending = pending, carried = carriedPack))
     }
 
     /**
@@ -186,6 +190,11 @@ object Kernel {
     }
 
     /** 把「六步」摊成屏：不用选的步骤出一屏说明，要选的每项出一屏，最后一屏是签署。 */
+    /** 这一台带没带题库那一格（D90）：值只在契约 contentPack.onDevice.carried 那一处，这里不判第二遍。 */
+    private fun packCarried(): Boolean =
+        (((Json.parse(java.io.File(contractPath).readText()) as Map<*, *>)["contentPack"] as? Map<*, *>)
+            ?.get("onDevice") as? Map<*, *>)?.get("carried") == true
+
     private fun screens(described: Map<*, *>): List<Map<String, Any?>> {
         val out = ArrayList<Map<String, Any?>>()
         (described["steps"] as List<*>).forEach { raw ->

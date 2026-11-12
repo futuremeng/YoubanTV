@@ -49,6 +49,11 @@ abort_with "#{file} 里找不到 #{id}" if c.nil?
 
 given = (body['given'] || {}).merge(c['given'] || {})
 world = World.new(given)
+# 这一台带不带题库（D90）：设备那一条路径的现值来自契约 contentPack.onDevice.carried 那一格——
+# 设备上的 Kernel.state 也是读那一格。Mac 这边不跟着读，就会一边说「还差 5 题」、另一边说「题在另一台做」，
+# 两道自检互相报对方错（今天就是这样红过一次）。开关只在那一格，这里不再判第二遍。
+world.carried = JSON.parse(File.read(File.join(ROOT, 'contract/contract.json')))
+                    .dig('contentPack', 'onDevice', 'carried') == true
 begin
   world.apply(c['when'] || {})
 rescue Unsupported => e

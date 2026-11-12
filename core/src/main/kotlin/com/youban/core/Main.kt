@@ -67,7 +67,8 @@ object Main {
             val lines = ((job["events"] as? List<*>) ?: emptyList<Any?>())
                 .joinToString("\n") { Json.write(it as Map<*, *>) }
             println(Kernel.state(lines, Json.write(job["plan"] as? Map<*, *> ?: emptyMap<String, Any>()),
-                job["profile"].toString(), job["strength"] as? String ?: "negotiated", job["mode"] as? String))
+                job["profile"].toString(), job["strength"] as? String ?: "negotiated", job["mode"] as? String,
+                carried = job["carried"] as? Boolean ?: true))
             return
         }
         println(Json.write(run(job)))
@@ -106,6 +107,10 @@ object Main {
             requested = job["requested"] as? Boolean ?: false,
             // 有没有一份签过的约定：比对器带过来；没带就看账里的 PLAN_SIGNED（AGREE-01）。
             signed = job["signed"] as? Boolean ?: ledger.events.any { it.kind == "PLAN_SIGNED" },
+            // 这一台带不带题库（D90）：比对器这边默认「答得了」——那 322 个用例描的是能答题的那一类装配；
+            // 设备端不是这个默认：Kernel.state 那一条路径默认读契约 contentPack.onDevice.carried 那一格。
+            // 开关只在那一格，内核里不开第二处判定；要跑「带不了题」那一种就显式带 carried。
+            carried = job["carried"] as? Boolean ?: true,
             pending = (job["pendingMotion"] as? Map<*, *>)?.let { m ->
                 LinkedHashMap<String, Any>().also { o -> m.forEach { (kk, vv) -> o[kk.toString()] = vv as Any } }
             }

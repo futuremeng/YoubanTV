@@ -76,7 +76,8 @@ object Commit {
         requested: Boolean = false,
         signed: Boolean = true,
         pending: Map<String, Any?>? = null
-    ): Map<String, Any?> {
+    ,
+        carried: Boolean = true): Map<String, Any?> {
         val watched = q["watchedMs"] ?: 0
         val out = linkedMapOf<String, Any?>(
             "status" to "honored", "due" to null, "tier" to tierFor(), "next_action" to null,
@@ -129,7 +130,7 @@ object Commit {
                 "value" to mapOf("remainingMs" to grace - watched, "watchedMs" to watched)
             )
         }
-        return dueOf(out, plan, q, strength, mode, watched, caps, probeOk, requested)
+        return dueOf(out, plan, q, strength, mode, watched, caps, probeOk, requested, carried)
     }
 
     private fun complete(caps: CapabilityView?, tier: String) = caps?.completeFor(tier) ?: true
@@ -143,7 +144,8 @@ object Commit {
         watched: Long,
         caps: CapabilityView?,
         probeOk: Boolean?,
-        requested: Boolean
+        requested: Boolean,
+        carried: Boolean
     ): Map<String, Any?> {
         val roundTarget = Day.num(plan.getOrDefault("roundTarget", 5)).toInt()
         val moveFrom = Day.num(plan["moveFromMs"])
@@ -162,8 +164,13 @@ object Commit {
         val kind = if (watched >= moveFrom && exerciseOpen) "exercise" else "quiz"
         var want = (mode ?: plan["form"] ?: "ambient").toString()
         val ceiling = strengthDefaultTier.getOrDefault(strength, "L2")
+        // 这一台答不答得了题（D90）：唯一开关是内容包那一条声明 `contentPack.onDevice.carried`，由调用方
+        // 递进来（设备端读契约里那一格，与「题库：这台设备没带题库」那一行同一个开关）。带不了题库就不把
+        // 题目摆成这台答得了的到期项——「还差 N 题」与角标上那个剩余题数都是兑现不了的承诺。同一处判定，
+        // 结论记在 verdict 的 answerable 上，dueShape 那边只看它，不再看第二处开关。
+        val here = carried || kind != "quiz"
         val l2Complete = complete(caps, tierRow.getValue("focused"))
-        if (!focusedHolds(want, strength, probeOk, l2Complete, anyEnforcementUnknown = !l2Complete, requested = requested)) {
+        if (!here || !focusedHolds(want, strength, probeOk, l2Complete, anyEnforcementUnknown = !l2Complete, requested = requested)) {
             want = tierRow.getValue("ambient").let { want = want; false }
                 .let { tierRow.get("ambient")?.let { _ -> "ambient" } ?: want }
         }
@@ -174,14 +181,22 @@ object Commit {
             tier = Day.tierMin(tierFor(due = mapOf("kind" to kind, "mode" to want)), ceiling)
             fallback = "当前模式与原因"
         }
-        val shown = if (want == "focused") listOf("约定", "该做的事", "窗口期") else listOf("角标剩余", "当前模式与原因")
+        // 答不了题那一台也不把角标上那个剩余题数摆上去：那是同一句兑现不了的承诺换了个位置。
+        val shown = when {
+            !here -> listOf("当前模式与原因")
+            want == "focused" -> listOf("约定", "该做的事", "窗口期")
+            else -> listOf("角标剩余", "当前模式与原因")
+        }
         return out + mapOf(
-            "status" to "due", "sentence" to if (want == "focused") "dueFocused" else "dueAmbient",
+            "status" to "due", "answerable" to here,
+            "sentence" to if (here && want == "focused") "dueFocused" else if (here) "dueAmbient" else "dueNoPack",
             "tier" to tier, "mode" to want, "next_action" to kind,
             "tierCeiling" to ceiling,
             "wording" to if (want == "focused") "nextStep" else "statusSentence",
             "due" to linkedMapOf<String, Any?>("kind" to kind, "mode" to want,
-                "deficit" to (if (kind == "quiz") "questions" else "reps"), "window" to "present"),
+                // 答不了题那一台也不带那一个题数标记（D90）：与 Ruby 那边同一个标记，别各写一份。
+                "deficit" to (if (kind == "quiz") { if (here) "questions" else "none" } else "reps"),
+                "window" to "present"),
             "events" to emptyList<String>(), "shown" to shown, "fallbackReason" to fallback,
             "value" to mapOf("ruleId" to "present", "watchedMs" to watched,
                 "playerPaused" to (fallback == null), "resumedAfterAnswer" to (fallback == null), "retried" to false)
@@ -202,8 +217,10 @@ object Commit {
         requested: Boolean = false,
         signed: Boolean = true,
         pending: Map<String, Any?>? = null
-    ): Map<String, Any?> {
-        val v = decide(profile, plan, q, strength, mode, paused, pauseMs, caps, probeOk, requested)
+    ,
+        carried: Boolean = true): Map<String, Any?> {
+        val v = decide(profile, plan, q, strength, mode, paused, pauseMs, caps, probeOk, requested,
+            carried = carried)
         return linkedMapOf<String, Any?>(
             "status" to v["status"],
             "activeProfile" to if (profile == "none") null else profile,
@@ -272,9 +289,13 @@ object Commit {
         val due = v["due"] as Map<String, Any?>? ?: return null
         val value = v["value"] as Map<String, Any?>
         val kind = due["kind"].toString()
-        val unit = if (kind == "quiz") "questions" else if (kind == "exercise") "reps" else "none"
+        // 答不了题的那一台不给这个数（D90）：那一个「还差几题」进了形状，壳层怎么画都会漏出来。
+        val answerable = v["answerable"] != false
+        val unit = if (kind == "quiz" && !answerable) "none" else if (kind == "quiz") "questions"
+        else if (kind == "exercise") "reps" else "none"
         val amount = when (kind) {
-            "quiz" -> maxOf(Day.num(plan.getOrDefault("roundTarget", 5)) - q.getOrDefault("answeredInTask", 0), 0)
+            "quiz" -> if (!answerable) 0L
+            else maxOf(Day.num(plan.getOrDefault("roundTarget", 5)) - q.getOrDefault("answeredInTask", 0), 0)
             "exercise" -> maxOf(Day.num(plan.getOrDefault("exerciseRounds", 1)) - q.getOrDefault("roundsDone", 0), 0)
             else -> 0L
         }

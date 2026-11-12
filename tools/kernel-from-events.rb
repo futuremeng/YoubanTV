@@ -5,6 +5,10 @@ require_relative 'run-fixtures'
 
 def kernel_from_events(events_json, plans = nil)
   w = World.new({})
+  # 这一台带不带题库（COMMIT-12、D90）：这一份代表**这台设备**算出的那份，所以现值读契约
+  # contentPack.onDevice.carried 那一格——设备上的 Kernel.state 读的就是同一格。
+  # 这一处不跟着读，两边就一个说「还差 5 题」、一个说「题在另一台上做」（真机上红过一次）。
+  w.carried = CONTRACT.dig('contentPack', 'onDevice', 'carried') == true
   w.send(:load_plans, plans) if plans # 这两个入口是给两端同源用的，不当公共接口
   events_json.each_line do |line|
     line = line.strip

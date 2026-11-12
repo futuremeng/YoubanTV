@@ -272,3 +272,31 @@ AUTO-17:
       when: { mode: ambient }
       expect:
         absent: [cowatch]
+
+COMMIT-12:
+  spec: [spec/COMMIT.md#COMMIT-12, docs/DECISIONS.md#D90]
+  # 这一条钉的是「这台答不答得了题」那一步：带不带题库只由 contentPack.onDevice.carried 那一格声明给，
+  # 内核里不许有第二处判定。前两例用**同一组数**——不然比的不是这一条（把 carried 那条判定漏掉也照样绿）。
+  given: { profile: "member:kid", inSlot: true, answeredInTask: 0, roundsDone: 0,
+           allowanceMs: 10800000, graceMs: 7200000, moveFromMs: 9000000 }
+  cases:
+    - name: 这台带了题库——照旧出那一句「还差 N 题」
+      given: { watchedMs: 7500000, carried: true }
+      when: { mode: ambient }
+      expect: { status: due, nextAction: quiz, due: { kind: quiz, deficit: questions }, tier: L1.5 }
+
+    - name: 这台带不了题库——题数不进到期项，那句换成「题在另一台上做」
+      given: { watchedMs: 7500000, carried: false }
+      when: { mode: ambient }
+      expect: { status: due, nextAction: quiz, due: { kind: quiz, deficit: none }, tier: L1.5,
+               shown: [当前模式与原因] }
+
+    - name: 带不了题库也不许站 focused——不在这一台摆一个它做不到的「现在做吗」
+      given: { watchedMs: 7500000, carried: false }
+      when: { mode: focused }
+      expect: { status: due, mode: ambient, due: { kind: quiz, deficit: none } }
+
+    - name: 运动那一项不看题库——进了运动段照旧催
+      given: { watchedMs: 9500000, carried: false }
+      when: { mode: ambient }
+      expect: { status: due, nextAction: exercise, due: { kind: exercise, deficit: reps } }

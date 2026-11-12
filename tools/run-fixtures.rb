@@ -80,7 +80,9 @@ class World
   attr_reader :ledger, :profile, :plan, :verdict, :written, :extras, :effective, :given, :capability,
               :assembly, :roles, :egress, :probe, :added, :reopened, :item, :paired, :strengths,
               :audiences
-  attr_accessor :strength, :audience, :day_type, :motion_accepted, :applied, :before
+  # carried: 这一台带不带题库（D90）。默认按「带得了」跑——那 790 条用例描的是能答题的那一类装配；
+  # 设备那一条路径（tools/tv-app-state.rb）显式改成契约 contentPack.onDevice.carried 那一格。
+  attr_accessor :strength, :audience, :day_type, :motion_accepted, :applied, :before, :carried
   attr_reader :authoring, :kp_state, :clock
   attr_reader :motion_state, :mode_requested
 
@@ -127,7 +129,9 @@ class World
     @used << 'watch' if given.key?('watch')
     # 这台现在能不能读使用情况访问（DAY-12、D92）：来源那一行就按这一条选。
     @usage_access = given.key?('usageAccess') ? !!given['usageAccess'] : nil
+    @carried = given.key?('carried') ? !!given['carried'] : true
     @used << 'usageAccess' if given.key?('usageAccess')
+    @used << 'carried' if given.key?('carried')
     @update_available = given['updateAvailable']
     @used << 'updateAvailable' if given.key?('updateAvailable')
     @used << 'selfGrade' if given.key?('selfGrade')
@@ -1667,7 +1671,7 @@ class World
   def decide_args
     { profile: @profile, plan: @plan, q: @ledger.project(@profile), strength: @strength,
       mode: @mode_requested, motion_state: @motion_state || @ledger.accepted_pause(@profile) || {}, capability: @capability,
-      probe: @probe, requested: !!@form_requested_now }
+      probe: @probe, requested: !!@form_requested_now, carried: @carried }
   end
 
   def decide
