@@ -85,3 +85,20 @@ Source Available — Personal Use Only），在此致谢。本项目与它是独
   约 1.5 MB/s；同一批文件走 `dl.google.com` 今晚反复超时。**镜像包没有拿到权威校验值**，
   只做了 zip 完整性与内部结构核对（`aapt2`/`d8` 在位、`android.jar` 里有 `TIRAMISU`）。
   将来公开发布时，这些二进制必须换成有校验值的来源，或按 sha256 与官方 `repository2-*.xml` 对账。
+
+## 8. 看过的同类开源 TV 项目（只读 README 与文档，一行代码没搬）
+
+2026-11-11 为解决「电视端到底怎么装、怎么计时、怎么在遥控器上答题」这三件事读的参照。
+**只当参照与做法登记**：里面的路径表与机型结论按 D43 **不算本家事实**（本家实测过的只有 `facts/DEVICES.md`
+里那两台），代码一律未引入，故不进 `THIRD_PARTY_NOTICES.md`。
+
+| 参照的东西 | 从哪看的 | 拿走的是什么 |
+|---|---|---|
+| 上游项目（见 §1）的**装机四条走法**与**权限按需开启** | 其 `docs/install.md`、`docs/platform-support.md` | 装包装机不是关卡：包工具下载 / U 盘 / 手机传包 / adb，**adb 是最后一条**；权限没开也能进设置与学习，缺哪条就写明降到哪一档（D91、D92、`ONBOARDING.md §2b`） |
+| 上游项目的**保活与强停分析** | 其 `docs/keepalive-analysis.md` | 厂商 force-stop 是**机型现实**，不是能在内核里赢的仗；把「能不能自己拉起」如实写成文档 + 外部看门狗，而不是往里加自启与常驻（本项目的 `D62`「下一次到前台重探」是同一取舍的另一侧） |
+| 计时两条腿 | 上游项目权限表：**使用情况访问**（识别应用与时长，桌面与系统设置不扣时）；只有悬浮窗时按**亮屏时间**并含桌面停留 | D92 的两条腿；本项目 `AUTO-11`「只取受控布尔 + 时长、包名不进内核」不变 |
+| 电视端的**答题面本来就做在电视上** | 上游项目 `docs/gameplay.md`（遥控器或触屏答题）、加练池与星级的记账口径 | 「屏上没有题面」是**范围选择**不是设计难题（D90 的 (b) 比我想的便宜）；加练池跨天保留、答错立即落账，与我们 `ASK-04` 的池一致 |
+| 侧载与分发的现实形状 | `yuliskov/SmartTube`、`damontecres/Wholphin`、`GhostenEditor/Ghosten-Player` 的 Installation 段 | 一个下载短码 / 一条 XDA 侧载指南 / 按架构分包就是全部仪式；不为此在产品里造一套装机流程 |
+| 手机当遥控器、adb-over-Wi-Fi 当**管理能力**而非装包能力 | `simbasjungles/free-my-tv`、`Gathin23/cleanyourtv` | 手机端确实能拿 adb 管电视，但那是**禁用系统包**这类事需要的；我们 1.0 用不上（`MOBILE.md`、D91） |
+| 纯遥控器输入的小游戏 | `22pumba22/BlocksTV`（D-pad + HAT 轴、廉价手柄的 fallback、500ms 内滤掉 TCL 的 EXIT+Back 双事件）、`rehann199/heads-up-to-go`（每一个动作都是一次 D-pad 按压；声明 leanback、不要求触屏、横屏） | 单键作答在电视上是**成熟做法**：四选项 + OK + Back 就够，不需要为 ambient 题造新交互；手柄双事件与遥控器按键的过滤要按机型记（对照我们 `F17`/`F34` 那两个按键坑） |
+| 官方最佳实践 | `android/tv-samples`（Leanback/Compose for TV、Gamepad API 样例） | 界面走 leanback/browse 那一族；我们的免 AndroidX 壳层（D9）是同一目标下的另一条路，包体与冷启动那两条基线照旧 |
