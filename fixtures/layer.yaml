@@ -256,7 +256,15 @@ LAYER-15:
       expect: { status: overdue, due: null, tier: L1.5, shown: [超出约定分钟数] }
 
     - name: 调试态只归电视装配管——那张表里没有 mobile
+      given: { noDisturb: true, hourOfDay: 21 }
+      when: { mode: ambient }
       expect: { value: { debugAssembly: ['tv'], overlayFromTier: 'L2', quietCeiling: 'L1.5' } }
+
+    # 冷启动那一次让位是另一件事（LAYER-14）：调试态只压这一台的呈现上限，不许改那一次交回前台。
+    - name: 这一屏不是从桌面起来的——调试态也不改冷启动那一次让位
+      given: { noDisturb: true, hourOfDay: 21 }
+      when: { mode: ambient }
+      expect: { startupYields: true }
 
 LAYER-16:
   spec: [spec/LAYER.md#LAYER-16, docs/DECISIONS.md#D96]
@@ -277,7 +285,10 @@ LAYER-16:
 
     - name: ambient 那一档从来不发——形态没请求，落层也够不着浮动层
       given: { noDisturb: false, modeRequested: ambient }
+      when: { mode: ambient }
       expect: { mode: ambient, value: { pauseAsk: badgeOnly } }
 
     - name: 调试那一路停了这件事写在契约里，且只停电视装配（产品结论那条不改）
+      given: { noDisturb: false, modeRequested: ambient }
+      when: { mode: ambient }
       expect: { value: { pausedProbeAssembly: ['tv'] } }

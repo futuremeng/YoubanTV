@@ -65,3 +65,31 @@ PET-06:
       when: { mode: ambient }
       expect: { value: { petDefaultOn: false, petGateRequiresMeasured: true, petMeasuredCount: 2,
                          petMeasuredDocumented: true, petEnabledHere: false, petDrawsOnlyWhenMoving: true } }
+
+PET-09:
+  spec: [spec/PET.md#PET-09, docs/DECISIONS.md#D94]
+  # 这一条钉 1.0 那一角的形状（D94 那条「先做应用内常驻」以前只有字没有代码）。
+  # 参考机型不在实测名单里——名单只收真机量过的机型（PET-05、D43），所以这三例判的是
+  # 「名单说了算、其余一个字不变」那一半；画出来那一半在真机自检里量（tools/tv-at.rb 的 pet 那一步，待重写）。
+  given: { profile: "member:kid", inSlot: true, watchedMs: 300000,
+           capability: { petOverlay: allowed } }
+  cases:
+    - name: 挂着到期项——画不画只由名单答，且画也是画在这一屏里（不在那一层）
+      when: { mode: ambient }
+      expect: { notShown: [pet], value: { petInPlaceSurface: self, petInPlaceAlways: true,
+                                        petEnabledHere: false } }
+
+    - name: 一个到期项都没有——那一块的存在与否一模一样：它不等到期项
+      given: { watchedMs: 7200000 }
+      when: { mode: ambient }
+      expect: { notShown: [pet], value: { petInPlaceNotByDue: true, petEnabledHere: false } }
+
+    - name: 开发调试态压的是那一层的上限——这一角的存在与否不由它答
+      given: { noDisturb: true, hourOfDay: 21 }
+      when: { mode: ambient }
+      expect: { tier: L1, notShown: [pet], value: { petEnabledHere: false, overlayFromTier: 'L2' } }
+
+    - name: 不阻断是硬约束——不吃焦点、不压字幕带、落在这一屏自己身上
+      when: { mode: ambient }
+      expect: { value: { petInPlaceFocusable: false, petInPlaceOverlap: false,
+                        petInPlaceSurface: self, petInPlaceAlways: true } }

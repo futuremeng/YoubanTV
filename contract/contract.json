@@ -1754,7 +1754,8 @@
       "exceptions": [
         "首启那六步没走完（AGREE-05）",
         "只读那一屏（AGREE-14）"
-      ]
+      ],
+      "yield": true
     },
     "bootStart": {
       "by": "系统 / 电视设置里的开机启动项",

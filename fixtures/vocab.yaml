@@ -339,7 +339,7 @@ kvKeys: [from, to, by, role, action, kind, target, minutes, accepted, verdict, r
   packHighSchoolBound, packGradeOkG5, packGradeOkG7, packGradeOkG11,
   packAttributionLanded, packAttributionPending, packAttributionBroken,
   packTextbookFilter, packTextbookMarks, packTextbookHit,
-  petStateNeverFromUsage, petNeverStateHits, petNeverState, petStateCarries, petForbiddenSingleSource, petForbiddenInText, petAutonomy, petSwitchCostItems, petPickable, petDefaultPick, petPersonalityNeverHits, petLayer, petNeverAppearanceHits, petDefaultOn, petEnabledHere, petDrawsOnlyWhenMoving,
+  petStateNeverFromUsage, petNeverStateHits, petNeverState, petStateCarries, petForbiddenSingleSource, petForbiddenInText, petAutonomy, petSwitchCostItems, petPickable, petDefaultPick, petPersonalityNeverHits, petLayer, petNeverAppearanceHits, petDefaultOn, petEnabledHere, petDrawsOnlyWhenMoving, petInPlaceSurface, petInPlaceFocusable, petInPlaceOverlap, petInPlaceNotByDue, petInPlaceAlways,
   petNeverStateCount, petNoProgress, petPersonalityNeverCount, petNeverAppearanceCount,
   petGateRequiresMeasured, petMeasuredCount, petMeasuredDocumented,
   personaLines, personaNotHits, personaRules, personaLabelsPresent, personaLineFor, petRowInPanel,
@@ -354,7 +354,7 @@ kvKeys: [from, to, by, role, action, kind, target, minutes, accepted, verdict, r
   # 这一台的观看时长那一段（DAY-11、D89）：来路与那一段的长度。
   watch, watchVia, watchSource, watchClock, watchNeverCounted, ms,
   watchTimeSource, watchLineInPanel, watchOneSourcePerDay,
-  debugAssembly, overlayFromTier, quietCeiling, pauseAsk, pauseOnlyFromTiers, pausedProbeAssembly]
+  debugAssembly, overlayFromTier, quietCeiling, pauseAsk, pauseOnlyFromTiers, pausedProbeAssembly, petInPlaceSurface, petInPlaceFocusable, petInPlaceOverlap, petInPlaceNotByDue, petInPlaceAlways]
 
 # 度量名：出现在 value / delta / unchanged 里的字段
 metricNames: [watchedMs, allowanceMs, graceMs, moveFromMs, pauseMs, overMs, roundsDone,

@@ -1071,6 +1071,14 @@ class World
       'packAttributionLanded' => Core::Content.attribution_landed,
       'packAttributionPending' => Core::Content.attribution_pending,
       'packAttributionBroken' => Core::Content.attribution_broken,
+      # 这一屏不是从桌面起来的那一路——调试态不许改这一次让位（LAYER-15 第 4 例）。
+      'startupYields' => CONTRACT.dig('startup', 'coldStart', 'yield') == true,
+      # 常驻那一角的形状（PET-09）：落在哪一层、吃不吃焦点、压不压字幕带、是不是不等到期项。
+      'petInPlaceSurface' => CONTRACT.dig('pet', 'inPlace', 'surface'),
+      'petInPlaceFocusable' => CONTRACT.dig('pet', 'inPlace', 'focusable'),
+      'petInPlaceOverlap' => CONTRACT.dig('pet', 'inPlace', 'overlapSubtitleBand'),
+      'petInPlaceNotByDue' => CONTRACT.dig('pet', 'inPlace', 'notByDue') == true,
+      'petInPlaceAlways' => CONTRACT.dig('pet', 'inPlace', 'alwaysWhileForeground') == true,
       'startupCollapse' => Core::Startup.collapse?,
       'startupFullScreenForbidden' => Core::Startup.full_screen_forbidden?,
       'startupSelfStartForbidden' => Core::Startup.self_start_forbidden? && !Core::Startup.boot_permission_declared?,
@@ -2144,6 +2152,13 @@ def run(entries_filter, files)
           world = World.new(given)
           raise Unsupported, "状态键 #{world.unconsumed.join(", ")} 模型尚未消费" unless world.unconsumed.empty?
           before = world.before
+          # 输入可以来自整簇的 given，也可以来自这一条用例；两处都没有才是真没输入。
+          if given.empty? && (cs['when'] || {}).empty? # 没有输入的用例不静默放过：一次没判过的 expect 会被记成通过（踩过）
+            res[:unsupported] += 1
+            total[:unsupported] += 1
+            unsupported << "#{id}.#{i + 1} 用例没有输入（when 与 given 都没有）——expect 一次也没判过，不算通过"
+            next
+          end
           world.apply(cs['when'] || {})
           cs['expect'].each do |k, v|
             r = check(k, v, world, before)

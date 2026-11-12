@@ -59,6 +59,22 @@
 悬浮窗授权不在（或重启后被清掉，F1、F30）就**没有宠物**：不降级成屏内常驻、不因为「怕它不见了」而加提示（`ONBOARD-06`）。安静档与暂停时它也照旧——它没有状态可被影响。
 - 测试：fixtures/pet.yaml#PET-06
 
+### PET-09 这一屏在前台时，那一块就在这一角：常驻、不阻断、不靠那一层
+- 这是「先做应用内常驻」那一条落地的形状（`D94`）：**它是读数的一种形状**（`D31`），不是另一条提示——
+  因此**常驻**：不因为出现到期项才有，也不因为做完就没有（`pet.inPlace.notByDue`）。
+- **不阻断**是硬约束，四条都要满足，缺一条就是打搅：
+  1. **不吃焦点**——`focusable=false`、按键永远轮不到它（`pet.inPlace.focusable`）；
+  2. **不叠**——它在排布里自己占一段，不压正文、不进字幕带那一截（`overlapSubtitleBand=false`，同 `LAYER-02`）；
+  3. **不响不动画不弹跳**——待机就是两帧之间隔着一秒的一次呼吸（`PET-07`）；
+  4. **不走那一层**——不用悬浮窗权限、不进 `surface` 里的 `overlay`（`surface=self`）。
+     那条路在自家两台上要人手工授权且固件可能随时收回（`F30`），把「一直在」寄托在它身上就是空承诺。
+- 画哪一只仍由内核那一份名单答（`PET-05`）：**这份实现不自己维护一份机型名单**（`usesSameMeasuredList`）。
+  名单里没有这台就不画，屏上其余一个字不变。
+- 调试态（`LAYER-15`）压的是**那一层的上限**——那一角是这一屏自己的东西，**调试态下照旧在**。
+- 这条只说应用内那一条。系统那一层上的常驻（`PET-07`）**仍是未完成**，不许拿这条冒充它。
+- 测试：fixtures/pet.yaml#PET-09、fixtures/layer.yaml#LAYER-15
+- 依据：`docs/DECISIONS.md#D94`、`D15`、`D31`、`D83`、`D95`
+
 ### PET-07 帧与功耗先测再开
 帧循环只在**有东西动时**跑（`appearance.drawOnlyWhenMoving`），静止时按 `frameIntervalMs` 走 idle 那两帧——这一条的方法学 playpets 那条 ADR（`requestAnimationFrame` 每刷新都醒一次，成本与「画了多少像素」无关、与「第几帧变了」有关）。**它的数字一个都不引**：自己的数由设备自检量，量法是 `/proc/<pid>/stat` 的 tick 增量（这台电视上老那版 top 没有 `-b`、`dumpsys cpuinfo` 闲置时不列这一行）。
 - 开这一层的唯一条件是这台设备在 `appearance.measuredOn` 那份名单里，**而名单里每一台都必须有一条实测事实撑着**（`appearance.measuredFact` 指向 `facts/DEVICES.md#F37`；名单里写一台没测过的，断言 `petMeasuredDocumented` 就红）。
