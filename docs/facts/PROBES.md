@@ -142,3 +142,6 @@ tools/probe-record.rb --fact=f12 --device="Mi TV Master" --player=third-party \
 判定、门槛、样本、`focused → ambient` 那条口径一个字没改。机器可见的开关在
 `contract.layering.pauseRequest.probeHalted`（由 `fixtures/layer.yaml#LAYER-16` 第 4 例钉住只停电视装配）；
 请求本身的口径在 `spec/LAYER.md#LAYER-16`：**只有浮动层那一路发得出去**。
+
+> 另一条路记在 `docs/DECISIONS.md#D97`：外部同类项目用的是**音频焦点 + 可恢复的静音**，
+> 不是反复发暂停请求（`docs/PROVENANCE.md` §8.2）。1.0 不采纳，但方向记着。
