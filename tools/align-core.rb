@@ -15,8 +15,9 @@ require_relative '../model/pet'
 
 ROOT = File.expand_path('..', __dir__)
 CLASSES = File.join(ROOT, 'core/build/classes')
-STDLIB = ENV['KOTLIN_STDLIB'] || ['/tmp/kotlinc/lib/kotlin-stdlib.jar',
-                                 File.expand_path('~/.cache/youban-kotlin/kotlin-stdlib.jar')]
+STDLIB = ENV['KOTLIN_STDLIB'] || [File.expand_path('~/.cache/youban-kotlin/kotlinc/lib/kotlin-stdlib.jar'),
+                                 File.expand_path('~/.cache/youban-kotlin/kotlin-stdlib.jar'),
+                                 '/tmp/kotlinc/lib/kotlin-stdlib.jar']
                                  .find { |p| File.file?(p) }
 
 def die(msg)
@@ -26,7 +27,7 @@ def die(msg)
 end
 
 die("core/build/classes 不存在") unless File.directory?(CLASSES)
-die('kotlin-stdlib.jar 找不到（KOTLIN_STDLIB= 指一下）') unless STDLIB
+die('kotlin-stdlib.jar 找不到：跑一次 make setup，或 KOTLIN_STDLIB= 指一下') unless STDLIB
 
 FIELDS = JSON.parse(File.read(File.join(ROOT, 'contract/contract.json')))['commitState']['fields']
 

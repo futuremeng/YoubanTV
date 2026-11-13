@@ -36,7 +36,7 @@ cp "$root/../../contract/contract.json" "$root/app/src/main/assets/contract.json
 core="$root/../../core/build/classes"
 stdlib=${KOTLIN_STDLIB:-}
 if [ -z "$stdlib" ]; then
-  for c in /tmp/kotlinc/lib/kotlin-stdlib.jar "$HOME/.cache/youban-kotlin/kotlin-stdlib.jar"; do
+  for c in "$HOME/.cache/youban-kotlin/kotlinc/lib/kotlin-stdlib.jar" "$HOME/.cache/youban-kotlin/kotlin-stdlib.jar" /tmp/kotlinc/lib/kotlin-stdlib.jar; do # 缓存里那份优先（make setup 的那一个目录），/tmp 是旧位置
     [ -f "$c" ] && stdlib=$c && break
   done
 fi

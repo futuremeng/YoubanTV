@@ -7,42 +7,60 @@
 
 ## 1. 仓库布局
 
+这份树同时登记**现实与规划**：标 `✓` 的是现在翻得到的目录，标 `→ 规划` 的还没开工。以前两种混在
+一起写，于是 CI 去扫 `panel/` 与 `sensor/` 这两个不存在的目录而“绿着”，现在分开标；引用规划模块时
+的豁免名单写在 `tools/check-docs.rb` 里，真有了一个目录就从那里划掉。
+
 ```
 YoubanTV/
 ├── spec/                     # 行为规格，一条一个 id；代码里的 `SPEC:` 标签指向这里
 ├── contract/                 # 契约单一来源：端点 + schema + 枚举 + protocolVersion（已入库：contract.json v1）
-├── fixtures/                 # 决策表与行为夹具（已入库：commit、day、profile、ask、onboard、layer、sense + vocab 断言词汇）
+├── fixtures/                 # ✓ 决策表与行为夹具（12 份 yaml：commit、day、profile、ask、pack、onboard、layer、sense、agree、panel、pet、report + vocab 断言词汇）
 ├── model/                    # 决策表的可执行规范模型（Ruby，零依赖）：夹具执行器跑它；core 的 Kotlin 实现须与之逐条对齐
 │   # ledger（账本与四量）/ day（当日方案与四量默认值）/ commit（判定与 due）/ enforcement（层→呈现）
 │   # capability（能力登记表：层与场景行的唯一来源）/ checklist（待确认清单：算出来的视图，不建表）
 │   # sense（计次信号源）/ task（成组与作答）/ pick（取材顺序与题面门禁）/ kp（知识点状态与补一补池）
 │   # ——一处规则只写一次，见 D42、D45、D46
-├── core/                     # 纯 Kotlin JVM，零 android 依赖
-├── device/                   # Android 应用（同一套代码，tv / mobile 两种装配）
-│   └── src/main/java/com/youban/device/{enforcement,capability,ui,store,net,pack,grade,sense,log}/
-├── panel/                    # 家庭面板：Vite + TS，客户端与 DTO 由 contract 生成，产物不入库
-├── sensor/                   # 传感器端（手机的传感器角色复用同一份代码）
-├── packs/starter-cc0/        # 自创种子题库源，产出 .qpack，不打进 APK
-├── tools/                    # 契约生成器、qpack 打包器、决策表夹具执行器、发版与可复现校验、adb 冒烟
-│   ├── check-contract-refs.sh # 数据侧引用门：规格 id / 锚点 / 禁止字段 / 事件枚举
-│   ├── check-fixtures.sh      # 数据侧词汇门：断言键与取值必须落在契约与 vocab 里
+├── core/                     # ✓ 纯 Kotlin JVM，零 android 依赖——现在就一份：src/main/kotlin/com/youban/core/
+│                             #   Commit.kt Day.kt Kernel.kt Ledger.kt Json.kt Main.kt（§2 那张表是它们的职责划分）
+├── device/                   # ✓ Android 应用（现在只有 tv 装配）：android/app/src/main/java/com/youban/tv/
+│   └── …/{enforcement,capability,ui,store,net,pack,grade,sense,log}/  # → 规划：这批子包还没建（现在是 MainActivity 那一平层）
+├── panel/                    # → 规划：家庭面板（M4，按 D80 推到 2.0）——现在仓里没这个目录
+├── sensor/                   # → 规划：传感器端（手机端那一片）——现在仓里没这个目录
+├── packs/                    # ✓ 本地导出产物，不入库（PACK-09）；种子题库的编写源在旧仓，见 PROVENANCE
+├── tools/                    # ✓ 下面只列那几道门；装机与真机探针那一批在 README 的命令表里
+│   ├── check-contract-refs.sh # 数据侧引用门：规格 id / 锚点 / 禁止字段 / 事件枚举 / audience-site 位点
 │   ├── run-fixtures.rb        # 夹具执行器：跑 model/，逐条判真假；不认识的键记「未支持」
-│   ├── tv-status.rb           # 把一轮 given/when 跑成内核的 CommitState：电视端将来读的那一份
-│   ├── tv-at.rb               # 电视端设备测试：清单里每步「内核侧 + 设备侧」两道，缺一道就 FAIL；--facts 读设备一手事实（`facts/DEVICES.md#F16`）
-│   ├── tv-present.rb          # 把这份结论推到真机上看一眼：**呈现通路演练**，不是 M3 的界面
-│   │                          # 通路按设备上「谁认领这类内容」自动选（网页或图片），并用像素比对自证（`facts/DEVICES.md#F14`、`#F15`）
+│   ├── check-fixtures.sh      # 词汇与结构门 + 两个内核逐位相同（内含 align-core.rb）
+│   ├── check-manifest.rb      # 装包清单门：声明的每条权限都在契约里有交代
+│   ├── check-packs.rb         # 内容包门：许可、验包、悬空引用、绑定年级、署名落点（packs/ 空即以红收）
 │   ├── probe-gate.sh          # 实测数据一致性门：样本 ↔ 门槛 ↔ facts 措辞（D43）
+│   ├── check-tv-list.rb       # 设备测试清单的结构门：步数与夹具引用，引用里不许自己写期望
+│   ├── check-docs.rb          # 文档新鲜度门：链接 / 仓内路径 / README 那句「现在的数字」（本轮新加）
+│   ├── tv-status.rb           # 把一轮 given/when 跑成内核的 CommitState：电视端读的就是这一份
+│   ├── tv-at.rb               # 电视端设备测试：每步「内核侧 + 设备侧」两道，缺一道就 FAIL；--facts 读一手事实（`facts/DEVICES.md#F16`）
+│   ├── tv-present.rb          # 呈现通路演练（不是界面）：前台窗口 + 像素比对自证（`#F14`、`#F15`）
 │   ├── probe-record.rb        # 实测样本录入器：只登记事实并当场算出结论，不做推断
-│   └── f12-adb-probe.sh       # F12 现场跑：以画面时间码判定暂停是否真生效，带两道控制（D44）
+│   └── setup-toolchain.sh     # 编译器就位：kotlin-compiler 装进 ~/.cache/youban-kotlin（`make setup`，D100）
 ├── docs/                     # 用户与运维文档 + 实机事实
-└── Makefile                  # make check = 契约（含 `tools/check-contract-refs.sh`）+ 决策表 + 棘轮 + 字号 + 包校验 + 血统扫描
+└── Makefile                  # ✓ make check = 契约引用 + 夹具 + 词汇与两个内核对齐 + 装包清单 + 内容包
+                               #   + 探针门槛 + 设备清单结构 + 文档新鲜度（就是现在真的在跑的这八道；
+                               #   纯文本与纯 Ruby 那六道先跑，编译与对齐最后——缺编译器只挡它自己那一道；
+                               #   编译器就位走 `make setup`）
+                               #   真机那一道走 `sh tools/tv-install-1.0.sh --serial=…`）
 ```
 
-每个源文件头部一行 `// SPEC: COMMIT-04`。CI 已实现的静态检查六项：上游标识只出现在
-`PROVENANCE.md` / `NOTICE` / `NAMING.md §3` 登记的位置；`SPEC:` 引用的条目存在；新增出网地址先登记；
-内核不含执行手段与包名；跨身份写入路径不存在（写入口的 `profile` 只能取当前激活身份或 `none`，
-`PROFILE-10`；契约与夹具的引用完整性由 `tools/check-contract-refs.sh` 守（数据侧已实现：契约、夹具与
-`model/`、`tools/` 里引用的每个条目都必须存在，锚点也要真的存在，契约不得出现禁止字段与退役取值，事件枚举与 `PRODUCT.md §3` 一致）；夹具的断言词汇由 `tools/check-fixtures.sh` 守（键必须在 `fixtures/vocab.yaml` 登记，枚举取值必须落在契约里，格式见 [`../fixtures/FORMAT.md`](../fixtures/FORMAT.md)）。
+`SPEC:` 标签在 model/ 与 tools/ 的 Ruby 源码头上；core/ 的 `.kt` 与 device/ 的 `.java` 还没带。
+份数不在这里写（写死就会漂），`checks.yml` 那一步打印真实比值并列出没带标签的文件名。
+CI 今天真的在跑的静态检查五项：上游标识只出现在 `PROVENANCE.md` / `NOTICE` / `NAMING.md §3` 登记的位置；
+`SPEC:` 引用的条目存在；新增出网地址先登记；core/ 不依赖 `android.*` 与 `androidx.*`；阻断观看的路径与
+读画面/声音的那批 API 不存在。不在 CI 里重复写的三条：按身份分支（由 `tools/check-contract-refs.sh`
+扫 `audience-site` 位点守，D67）、界面上的词表（由契约 `agreement.panel.never` 与 PANEL-01 守）、
+内容许可（`packs/` 不入库，CI 里那个目录是空的）。本地这一堆门的入口是 `make check`：契约与夹具的
+引用完整性由 `tools/check-contract-refs.sh` 守（契约、夹具与 `model/`、`tools/` 里引用的每个条目都必须
+存在，锚点也要真的存在，契约不得出现禁止字段与退役取值，事件枚举与 `PRODUCT.md §3` 一致）；夹具的断言
+词汇由 `tools/check-fixtures.sh` 守（键必须在 `fixtures/vocab.yaml` 登记，枚举取值必须落在契约里，
+格式见 [`../fixtures/FORMAT.md`](../fixtures/FORMAT.md)）。
 **还差一道未实现**：契约级条目至少被一处实现与一处测试引用（需代码，M1 落地）。
 
 ## 2. 内核（core）

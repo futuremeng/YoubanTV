@@ -36,7 +36,13 @@ def read(rel)
 end
 
 def tracked_files
-  @tracked_files ||= `git -C #{ROOT} ls-files`.split("\n")
+  # 以前直接 backtick 拿结果、不看退出码：git 不在、或不在工作树里跑的时候拿到空表，
+  # 下面链接与路径那两件就变成「0 处都指得到」而绿。checks.yml 每条带的那个 require_hits
+  # 守卫，这一道原先没有。
+  out = `git -C #{ROOT} ls-files 2>/dev/null`
+  return [] unless $?.success?
+
+  @tracked_files ||= out.split("\n")
 end
 
 def tracked?(rel)
@@ -241,6 +247,13 @@ def check_no_duplicate_copies
   else
     note '契约只有一份入库副本：contract/contract.json（assets 那份由打包重拷，不入库）'
   end
+end
+
+# 扫不到文件就是这一道在空转，不许绿（同一个规矩已在 CI：每条带「扫到 0 个文件就红」的守卫）。
+if tracked_files.empty?
+  puts '文档新鲜度门：红'
+  puts '  ✗ `git ls-files` 一个文件也没列出来——这一道在空转（不在 git 工作树里跑？git 不可用？）'
+  exit 1
 end
 
 check_links

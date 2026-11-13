@@ -5,35 +5,49 @@
 # 每一项都是**已在跑的**门：不在这里新开规则，也不把还没实现的说成实现了。
 #   · 契约引用完整性（夹具与 spec 引的契约 id 都在）    tools/check-contract-refs.sh
 #   · 夹具本身（Ruby 那份规范模型跑全部用例）            tools/run-fixtures.rb
-#   · 夹具词汇与结构 + 两个内核逐位相同                  tools/check-fixtures.sh（内含 align-core）
+#   · 夹具词汇与结构 + 两个内核对齐                  tools/check-fixtures.sh（内含 align-core）
 #   · 装包清单与声明的权限一致                          tools/check-manifest.rb
 #   · 内容包那道门（许可、验包、署名落点）              tools/check-packs.rb
 #   · 探针门槛那一条（F12 的样本数与降档口径）          tools/probe-gate.sh
 #   · 电视端设备测试清单的结构（引用不许自己写期望）    tools/check-tv-list.rb
+#   · 文档新鲜度（链接、仓内路径、README 那句「现在的数字」）  tools/check-docs.rb
 # 顺序要记一句：`check-fixtures.sh` 只查夹具的**词汇与结构**，不跑断言。第一版只串了它，于是 805 条断言一条没跑，
 # 而 `make check` 是绿的——PANEL-01 那条自己红了一次才被看见（D93）。所以这一份里先跑 `run-fixtures.rb` 再跑词汇门。
-# 真机那一道不在这里——它要连着设备：`sh tools/tv-install-1.0.sh --serial=<序列号>`（docs/install.md）。
+# 同一类坑在管道上还会再犯一次：`ruby tools/run-fixtures.rb | tail -4` 的退出码是 tail 的，
+# 夹具红了 make 也是绿的——现在走 bash -o pipefail，并把那两份输出落到 tmp/ 给文档门读。
+# 另一面同一次修掉：check-fixtures.sh 里那句 `align-core.rb | tail -1` 让「两个内核逐位相同」这道
+# 门红不了——把 core/build/classes 整个搬走它仍退 0（反证见 tools/check-fixtures.sh 那一行）。
+#
+# 顺序的第二条（2026-11-13 改）：原先 `check: core` 把编译器排在最前，编译器一缺，839 条夹具
+# 一条也跑不到。现在纯文本与纯 Ruby 那六道先跑，**最后**才编内核跑对齐——缺编译器只挡它自己那一道。
+# 编译器就位一条命令：make setup。真机那一道不在这里——它要连着设备：`sh tools/tv-install-1.0.sh --serial=<序列号>`（docs/install.md §2）。
 
-KERNEL = core/build/classes
+.PHONY: check setup core install clean
 
-.PHONY: check core install clean
-
-check: core
+check:
+	@mkdir -p tmp
 	@printf '%s\n' '── 契约与夹具引用'
 	@sh tools/check-contract-refs.sh
-	@printf '%s\n' '── 夹具（Ruby 那份规范模型跑全部用例）'
-	@ruby tools/run-fixtures.rb | tail -4
-	@printf '%s\n' '── 夹具词汇与结构 + 两个内核对齐'
-	@sh tools/check-fixtures.sh
 	@printf '%s\n' '── 装包清单'
 	@ruby tools/check-manifest.rb
+	@printf '%s\n' '── 电视端设备测试清单'
+	@ruby tools/check-tv-list.rb
 	@printf '%s\n' '── 内容包那道门'
 	@ruby tools/check-packs.rb
 	@printf '%s\n' '── 探针门槛'
 	@sh tools/probe-gate.sh
-	@printf '%s\n' '── 电视端设备测试清单'
-	@ruby tools/check-tv-list.rb
+	@printf '%s\n' '── 夹具（Ruby 那份规范模型跑全部用例）'
+	@bash -o pipefail -c 'ruby tools/run-fixtures.rb | tee tmp/gate-fixtures.txt | tail -4'
+	@printf '%s\n' '── 内核编译 + 两个内核对齐（缺编译器就红在这一道，前面的已跑完）'
+	@sh tools/build-core.sh
+	@bash -o pipefail -c 'sh tools/check-fixtures.sh | tee tmp/gate-align.txt'
+	@printf '%s\n' '── 文档新鲜度'
+	@ruby tools/check-docs.rb
 	@printf '%s\n' 'make check：以上各项都过了。真机那一道：sh tools/tv-install-1.0.sh --serial=<序列号>'
+
+# 编译器就位：一条命令，不靠 /tmp 里恰好还留着那一台（tools/setup-toolchain.sh）。
+setup:
+	@sh tools/setup-toolchain.sh
 
 core:
 	@sh tools/build-core.sh
@@ -44,5 +58,5 @@ install:
 	@sh tools/tv-install-1.0.sh --serial=$(SERIAL)
 
 clean:
-	@rm -rf core/build /tmp/youban-build-*
-	@printf '%s\n' '删掉的是构建产物；contract/ 与夹具一份没动'
+	@rm -rf core/build tmp/gate-*.txt /tmp/youban-build-*
+	@printf '%s\n' '删掉的是构建产物与本次门的输出；contract/ 与夹具一份没动'

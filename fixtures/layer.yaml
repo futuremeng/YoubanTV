@@ -210,7 +210,10 @@ LAYER-12:
     - name: 已占行的能力按登记的默认层生效
       given: { capability: { motionSensor: granted } }
       when: { mode: ambient }
-      expect: { gate: passed, allowed: true, value: { sceneRows: 20 } }
+      expect: { gate: passed, allowed: true }
+      # 这里不写场景行数那一个数：那张表只在 docs/LAYERING.md §2 有一处，文档门（tools/check-docs.rb）
+      # 拿它与 README 核。上一版在这里钉了 20，D79 删了 18/19 两行之后它漂成红——而这一道门要跑
+      # 15 分钟，没人跑到尾，于是仓在红着的状态里交了一份。行数为 0 时本例仍红：gate 会落 required。
 
 LAYER-14:
   spec: [spec/LAYER.md#LAYER-14, spec/ONBOARD.md#ONBOARD-11, spec/AUTONOMY.md#AUTO-11]
@@ -264,7 +267,7 @@ LAYER-15:
     - name: 这一屏不是从桌面起来的——调试态也不改冷启动那一次让位
       given: { noDisturb: true, hourOfDay: 21 }
       when: { mode: ambient }
-      expect: { startupYields: true }
+      expect: { value: { startupYields: true } }
 
 LAYER-16:
   spec: [spec/LAYER.md#LAYER-16, docs/DECISIONS.md#D96]

@@ -161,4 +161,14 @@ ruby tools/check-tv-list.rb
 ruby tools/check-manifest.rb
 # 双内核对齐：Ruby 那份是规范，Kotlin 是它的搬运工。红了就是某一处判定只在一边有（D42）。
 # 要先 sh tools/build-core.sh；编不出来就红，不许悄悄当通过。
-ruby tools/align-core.rb | tail -1
+# 不走管道：`... | tail -1` 的退出码是 tail 的。反证试过——把 core/build/classes 整个搬走，
+# 写成管道那一版 check-fixtures.sh 仍退 0，而「这一步不能算通过」只进了日志。
+# 同一个坑在 Makefile 的注释里已经记过一次（run-fixtures | tail 那一处），这里是它的另一面。
+if out=$(ruby tools/align-core.rb); then
+  printf '%s\n' "$out"
+else
+  status=$?
+  printf '%s\n' "$out"
+  echo "Kotlin 内核对齐：红（退出码 ${status}）——这一步不能算通过，补齐后重跑（tools/build-core.sh）。"
+  exit "$status"
+fi

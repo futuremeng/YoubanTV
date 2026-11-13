@@ -858,7 +858,16 @@ class World
     end
   end
 
+  # 登记表的读数：一个 world 只算一次。以前 lookup 每读一个键就重建一次这张表（四百多个键），
+  # 一次跨身份重算要读 13 个字段 × 4 个身份——等于把同一张表建了五六十遍。
+  # 缓存只在 apply 前后抹一次：判定路径（check）不写状态，抹在 apply 就够。
   def derived_values
+    @derived_values ||= begin
+      derived_values_now
+    end
+  end
+
+  def derived_values_now
     {
       # 层与能力（LAYER-01/05/06/12）
       'tierValues' => Core::Capability.tier_values,
@@ -1192,7 +1201,11 @@ class World
   def gate_ok?
     return false if @change_gate == :required
 
-    (@capability.keys - Core::Checklist::EGRESS_SWITCHES).all? { |k| Core::Capability.known?(k) }
+    # 两道都过才算过：登记过（known?）与**在场景表里占了行**（gate）。以前只看前者，
+    # 于是 LAYER-12「场景表是准入门」在模型里其实没人跑——表里删一行、删一列都照旧绿。
+    (@capability.keys - Core::Checklist::EGRESS_SWITCHES).all? do |k|
+      Core::Capability.known?(k) && Core::Capability.gate(k) == :passed
+    end
   end
 
   # 出网开关是另一条轴（谁能开、开了什么走），不参与分层准入，也不参与形态降级（LAYER-12）。
@@ -1235,7 +1248,16 @@ class World
     @given.keys - @used.to_a - %w[spec]
   end
 
+  # 动作跑完抹一次派生读数缓存：apply 里那些分支会改账与方案（roll!、add_watch 都重算判定），
+  # 抹在入口与出口两处，早退也不会漏下旧读数。
   def apply(when_)
+    @derived_values = nil
+    r = apply_when(when_)
+    @derived_values = nil
+    r
+  end
+
+  def apply_when(when_)
     when_ = when_.dup
     # 跨身份重算要拿同一轮的动作重跑一遍，所以先把原始动作存住（下面的分支会把键逐个删掉）。
     @written_when = Marshal.load(Marshal.dump(when_))

@@ -2,6 +2,7 @@
 # 内容包的许可与来源只在这里答一次（D82）：白名单、那唯一一条条件条目、按年级的绑定、署名的落点。
 # 判定不在门里写第二遍——tools/check-packs.rb 调这几条，夹具也调这几条。
 require 'json'
+require 'set'
 
 module Core
   module Content
@@ -117,12 +118,25 @@ module Core
       Array(CONF['excludedGrades'])
     end
 
+    # 判定走查表，不走现建数组：excluded_grades / grades_for 那两份返回的还是原来那两份，
+    # 但年级判定从「每次扫一遍」变成「查一次」——一轮夹具里这两个函数被调了 28 万次
+    # （`docs/STATUS.md` 的体检记录：一次 AGREE 用例 35 秒，全在年级判定上）。
+    def excluded_grade_set
+      @excluded_grade_set ||= excluded_grades.map(&:to_i).to_set
+    end
+
+    # 绑定表里那一行的年级集合（同一行只算一次）。
+    def grade_set(binding_row)
+      @grade_sets ||= {}
+      @grade_sets[binding_row.to_s] ||= grades_for(binding_row).map(&:to_i).to_set
+    end
+
     # 按年级绑：高中段一题都不绑（D76——大人与老人的约定项不含题目，高中段没有要出题的那一档）。
     def grade_ok?(binding_row, grade)
       g = grade.to_i
-      return false if excluded_grades.include?(g)
+      return false if excluded_grade_set.include?(g)
 
-      grades_for(binding_row).include?(g)
+      grade_set(binding_row).include?(g)
     end
 
     def high_school_bound?

@@ -17,7 +17,7 @@ for a in "$@"; do
   case "$a" in
     --serial=*) serial=${a#--serial=} ;;
     --skip-build) skip_build=1 ;;
-    *) echo "不认识这一项：$a（用法：sh tools/tv-install-1.0.sh --serial=<序列号> [--skip-build]）" >&2; exit 2 ;;
+    *) echo "不认识这一项：${a}（用法：sh tools/tv-install-1.0.sh --serial=<序列号> [--skip-build]）" >&2; exit 2 ;;
   esac
 done
 [ -n "$serial" ] || { echo '要 --serial=<序列号>：adb devices 里那一串。网络 adb 写成 ip:5555' >&2; exit 2; }

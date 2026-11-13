@@ -4,7 +4,7 @@
 包校验 + 血统扫描，`ARCHITECTURE.md §8`）。里程碑**编号按决策先后分配**，执行顺序以下表的
 依赖列为准（M7 是收口片，M8 与 M4 并行）。
 
-## 0. 产品回顾的三条：两条已定，一条待定
+## 0. 产品回顾留下的四条：都已定（原本挂着的「周报是什么」由 D78 答掉了）
 
 - **已定 D76**：大人与老人的约定项不含题目——内容是可选的，不是这两档可用的前提（`PROFILE-11`）。
 - **已定 D77**：计时不跨设备合并，一台设备一本账；手机与电视的关联只有体感与视觉两件事（`DAY-10`、`SENSE-06`）。
@@ -127,8 +127,8 @@ Kotlin 一份，连「默认算不算在时段内」都只有一边写）。
 **已落**：首启那六步在设备上能走（确认键进流程、最后一屏写 `PLAN_SIGNED`，设备自检第 7 道 `setup`，见 `facts/DEVICES.md#F23`）。
 
 **已清**：`fixtures/agree.yaml` 那五条（`defaultsOnly` / `signaturePending` / `switchTo` /
-`otherProfileUnchanged` / `agreementStep`）全部在跑且绿——夹具这一层现在 **706 通过、0 失败、未支持 0**
-（`facts/DEVICES.md#F29`）。验收的两条设备测试都已落并且两台设备各跑过：
+`otherProfileUnchanged` / `agreementStep`）全部在跑且绿——夹具这一层当时（`F29` 那次）**706 通过、0 失败、未支持 0**，
+现数是 838（以 `ruby tools/run-fixtures.rb` 为行准，`tools/check-docs.rb` 守 README 那一句）（`facts/DEVICES.md#F29`）。验收的两条设备测试都已落并且两台设备各跑过：
 首启走到签署后，设备上算出的结论与规范模型逐字段一致（自检 `setup`）；
 切到另一身份后加载的是另一组约定（自检 `switch`，`facts/DEVICES.md#F24`）。
 剩下的只有另一档的名字/受众在哪儿定（要 M4 那一面）。按默认那一步已写明去哪儿改（`facts/DEVICES.md#F32`）。

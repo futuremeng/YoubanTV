@@ -93,11 +93,18 @@ module Core
       TIER_FIELDS.size
     end
 
-    # 场景表在文档里，模型只数它占了几行（LAYER-12：准入门就是那张表）。
+    # 场景表在文档里，模型只数它占了几行与占了哪几个号（LAYER-12：准入门就是那张表）。
     def scene_rows(root = nil)
+      scene_row_numbers(root).size
+    end
+
+    # 表里实际占了哪几个号。准入门要的是「这一行在不在」，不是「行号不大于行数」——
+    # D79 删了 18/19 两行、号保留不复用，不连续从此是常态：拿行号 20 去比 18 行，
+    # 登记在行 20 的那一项会被说成「还没占行」，而表里就在。
+    def scene_row_numbers(root = nil)
       root ||= File.expand_path('..', __dir__)
       src = File.read(File.join(root, 'docs/LAYERING.md'))
-      src[/^## 2\..*?(?=^## )/m].to_s.scan(/^\| \d+ \|/).size
+      src[/^## 2\..*?(?=^## )/m].to_s.scan(/^\| (\d+) \|/).flatten.map(&:to_i)
     end
 
     # 未占场景行的能力：准入未过，不得生效。
@@ -105,8 +112,8 @@ module Core
       return :absent unless known?(name)
 
       needed = REGISTRY[name.to_s][:scenes]
-      total = rows || scene_rows
-      needed.all? { |n| n <= total } ? :passed : :required
+      have = rows || scene_row_numbers
+      needed.all? { |n| have.include?(n) } ? :passed : :required
     end
 
     def wording(tier)

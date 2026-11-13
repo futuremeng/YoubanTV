@@ -5,6 +5,7 @@
 require 'json'
 require 'digest'
 require 'openssl'
+require 'set'
 require 'fileutils'
 require 'tmpdir'
 require_relative 'content'
@@ -121,13 +122,14 @@ module Core
       bad = verify(qpack)
       raise ArgumentError, "这道包没过验包：#{bad.join('；')}" unless bad.empty?
 
-      dir = Dir.mktmpdir ['qpack', '.d']
-      system('unzip', '-q', qpack, '-d', dir)
-      m = JSON.parse(File.read(File.join(dir, 'manifest.json')))
-      pack = { 'dir' => dir, 'manifest' => m,
-               'topics' => jsonl(File.join(dir, m.dig('outline', 'topics').to_s)),
-               'edges' => jsonl(File.join(dir, m.dig('outline', 'edges').to_s)),
-               'questions' => questions(m, dir) }
+      pack = Dir.mktmpdir(['qpack', '.d']) do |d| # 用完就删：不带块的 mktmpdir 每跑一次留一个 6.8MB 的目录在 TMPDIR 里（本机积了 900 个、6.1GB）
+        system('unzip', '-q', qpack, '-d', d)
+        m = JSON.parse(File.read(File.join(d, 'manifest.json')))
+        { 'manifest' => m,
+          'topics' => jsonl(File.join(d, m.dig('outline', 'topics').to_s)),
+          'edges' => jsonl(File.join(d, m.dig('outline', 'edges').to_s)),
+          'questions' => questions(m, d) }
+      end
       pack['gradeById'] = index_of(pack['topics'])
       @opened[qpack] = pack
       pack
@@ -149,6 +151,20 @@ module Core
       topics.each_with_object({}) { |t, h| h[t['id'].to_s] = t['grade'] }
     end
 
+    # 知识点 → 年级那一张表：按数组对象认一份。同一份 topics 反复建表就是白跑：
+    # 一题一次建表，取一道题要扫 9562 次（旧注里那句「1.8 秒」说的是同一件事的另一半）。
+    def grade_index_for(topics)
+      @grade_index ||= {}.compare_by_identity
+      @grade_index[topics] ||= index_of(topics)
+    end
+
+    # 绑定年级内可出的题池：一个包只算一次。以前每次取题都现把 9562 题重选一遍，
+    # 一次夹具跑里重选了 28 遍（`docs/STATUS.md` 的体检记录）。
+    def bound_pool(pack = open)
+      @bound_pool ||= {}.compare_by_identity
+      @bound_pool[pack] ||= pack['questions'].select { |q| topic_ok?(q['topicId'], pack) }
+    end
+
     # 绑定年级这一处只有一张表（contentPack.audienceBinding，D82）：这里只查在不在表里，不另判。
     def grade_in?(grade)
       Core::Content.grade_ok?('child', grade.to_i)
@@ -158,22 +174,24 @@ module Core
       grade = if pack_or_topics.is_a?(Hash) && pack_or_topics['gradeById']
                 pack_or_topics['gradeById'][topic_id.to_s]
               else
-                index_of(Array(pack_or_topics))[topic_id.to_s]
+                grade_index_for(Array(pack_or_topics))[topic_id.to_s]
               end
       grade_in?(grade)
     end
 
     # 大纲查询那一处（/api/topics 的名字，D86）：知识点与先修边只从包里的两张表答，
-    # 不在别处再存一份大纲（PACK-05）。年级绑不绑这一处不自己判——问 contentPack.audienceBinding 那张表。
-    # 大纲查询那一处（/api/topics 的名字，D86）：知识点与先修边只从包里的两张表答，
     # 不在别处再存一份大纲（PACK-05）。年级绑不绑这一处不自己判——问绑定表里那批年级（那张表只有一处）。
     # 这里不收 audience：1.0 里出题只属于那一档（D76），要问哪个年级直接问那张表，少一个分支位点。
+    # 同一份包按年级只算一次：下面那三张映射表每问一次重建一遍 2591 行——一次夹具跑里重建了 20 遍。
     def outline(grade: nil, pack: nil)
       row = endpoint_row
       return { 'refusal' => row['refusal'].to_s.sub('{grade}', grade.to_s) } unless in_binding?(grade)
 
       pack ||= open
-      by_id = pack['topics'].each_with_object({}) { |x, h| h[x['id'].to_s] = x }
+      per = ((@outline_cache ||= {}.compare_by_identity)[pack] ||= {})
+      key = grade.to_i
+      return per[key] if per.key?(key)
+
       prereqs = pack['edges'].each_with_object({}) { |e, h| (h[e['topicId'].to_s] ||= []) << e['prerequisiteId'].to_s }
       counts = pack['questions'].each_with_object(Hash.new(0)) { |q, h| h[q['topicId'].to_s] += 1 }
       rows = pack['topics'].select { |x| grade.nil? || x['grade'].to_i == grade.to_i }.map do |x|
@@ -181,7 +199,7 @@ module Core
           'gradeBound' => grade_in?(x['grade']), 'prerequisites' => prereqs[x['id'].to_s].to_a,
           'questionCount' => counts[x['id'].to_s] }
       end
-      { 'rows' => rows.sort_by { |r| r['topicId'] }, 'fields' => Array(row['fields']) }
+      per[key] = { 'rows' => rows.sort_by { |r| r['topicId'] }, 'fields' => Array(row['fields']) }
     end
 
     # 年级绑不绑：只问那张表（D76：高中段不在绑，那一档一题不出）。判定不在这里写第二遍。
@@ -201,8 +219,9 @@ module Core
       pack ||= open
       ladder = CONF.dig('pick', 'difficultyLadder') || {}
       order = Array(CONF.dig('pick', 'difficultyOrder'))
-      pool = pack['questions'].select { |q| topic_ok?(q['topicId'], pack) }
-      pool = pool.reject { |q| answered_ids.include?(q['id'].to_s) } if CONF.dig('pick', 'excludeAnswered') != false
+      pool = bound_pool(pack) # 可出的题池一个包只选一次（以前每取一道题重选 9562 道）
+      answered = Array(answered_ids).to_set # 比的还是那一份列表，只把扫列表换成查表
+      pool = pool.reject { |q| answered.include?(q['id'].to_s) } if CONF.dig('pick', 'excludeAnswered') != false
       return nil if pool.empty?
 
       want = ladder[plan.to_s] || ladder['default']
