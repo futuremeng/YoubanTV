@@ -5,52 +5,64 @@
 # 那一块就必须画出来且不压字幕；不在里面就必须连那张图都不解——「默认关」说的就是这一条。
 # 依赖 tv-at.rb 里已经定义好的 shell / broadcast / overlay_record / APK_* 那几个（require 的位置在那之后）。
 
+# 这一条量**应用内那一角**（spec/PET.md#PET-09、D94）：1.0 那一角不靠那一层、不靠那条授权，
+# 就画在这一屏里。以前的自检读 youban-overlay.json——那条路在 1.0 的现值下本就不该出现（LAYER-15），
+# 于是那条自检只能一直红着说「那一张没出来」。现在读你画在哪儿，就读那份现值。
 def probe_pet(args)
   return [false, "没装 #{APK_PACKAGE}：先 sh device/android/build-apk.sh && adb install -r"] if
     shell(args, "pm list packages #{APK_PACKAGE}").strip.empty?
 
   model = shell(args, 'getprop ro.product.model').gsub(/\r/, '').strip
   return [false, '读不到这台设备的机型'] if model.empty?
-  conf = JSON.parse(File.read(File.join(__dir__, '..', 'contract', 'contract.json')))['pet']['appearance']
-  listed = Array(conf['measuredOn']).map(&:to_s).include?(model)
+  conf = JSON.parse(File.read(File.join(__dir__, '..', 'contract', 'contract.json')))['pet']
+  listed = Array(conf['appearance']['measuredOn']).map(&:to_s).any? { |m| model.include?(m) || m.include?(model) }
+  in_place = conf['inPlace'] || {}
+  return [false, '契约里没有 pet.inPlace 那一格'] if in_place.empty?
 
-  shell(args, "appops set #{APK_PACKAGE} SYSTEM_ALERT_WINDOW allow")
   shell(args, "am force-stop #{APK_PACKAGE}")
-  shell(args, "rm -f #{APK_FILES}/#{EVENTS_FILE} #{APK_FILES}/youban-overlay.json")
+  shell(args, "rm -f #{APK_FILES}/#{EVENTS_FILE} #{APK_FILES}/youban-petcorner.json")
   shell(args, 'input keyevent 224')
   shell(args, "am start -n #{APK_PACKAGE}/.MainActivity")
-  sleep 3
-  broadcast(args, ['--es', 'kind', 'WATCHED', '--es', 'profile', 'member:kid', '--el', 'ms', '2100000'])
-  sleep 1
-  broadcast(args, ['--es', 'kind', 'PLAN_SIGNED', '--es', 'profile', 'member:kid', '--el', 'version', '1'])
-  sleep 1
-  shell(args, 'input keyevent 3') # HOME：那一块只在这张卡正在显示时才有意义
-  sleep 2
+  sleep 4
 
-  rec = overlay_record(args)
-  return [false, '没读到 youban-overlay.json'] if rec.nil?
-  return [false, "那一张没出来，那一块谈不上：refuse=#{rec['refuse'].inspect}"] unless rec['shown']
+  rec = JSON.parse(shell(args, "cat #{APK_FILES}/youban-petcorner.json").gsub(/\r\n?/, '')[/\{.*\}/])
+  height = screen_height(args)
 
-  name = rec['pet']
-  box = rec['petRect']
-  if listed
-    if name.nil? || box.nil?
-      return [false, "这台设备在实测名单里却没画那一块：pet=#{name.inspect} 为什么=#{rec['petWhy'].inspect}"]
-    end
-
-    band = (screen_height(args) * 0.85).round # 字幕带那一截不许进（layering.overlay.subtitleBandPct）
-    return [false, "那一块压进字幕带了：下边缘 #{box[3]} > #{band}"] if box[3].to_i > band
-
-    return [true,
-            format('机型 %s 在名单里 · 画了 %s · 帧循环在走 · 用量 %s tick', model, name.inspect, jiffie_delta(args))]
-  end
-  unless name.nil? && box.nil?
-    return [false,
-            format('名单之外还是画了那一块：%s %s——默认关这条不成立', name.inspect, box.inspect)]
+  unless listed
+    return [false, "机型 #{model.inspect} 不在实测名单里却画了：#{rec['drawn'].inspect}"] unless rec['drawn'].nil?
+    return [true, format('机型 %s 在名单外 · 那一角不存在 · 屏上其余一个字没动', model)]
   end
 
-  [true,
-   format('机型 %s 在名单外 · 那一块不存在 · 帧循环一次没走 · 用量 %s tick', model, jiffie_delta(args))]
+  return [false, "名单里有这台却没画：drawn=#{rec['drawn'].inspect} 为什么=#{rec['why'].inspect}"] if rec['drawn'].nil?
+  return [false, "画的那一只不在内核那份名单答里：#{rec['drawn'].inspect}"] if rec['drawn'].to_s.empty?
+
+  box = rec['rect']
+  return [false, '画了却没有矩形（没量到还是没上屏？）'] unless box.is_a?(Array) && box.size == 4
+  if box[0].negative? || box[1].negative? || box[2] > 3840 || box[3] > height
+    return [false, "那一角跑到屏外了：#{box.inspect}（屏高 #{height}）"]
+  end
+  band = rec['subtitleBandTop'].to_i
+  return [false, "那一角压进字幕带了：下边缘 #{box[3]} > #{band}"] if box[3].to_i > band
+
+  # 不阻断那两条，各自量一处：焦点不许在它身上；帧循环要真的在走。
+  return [false, '那一角吃焦点：focusable=true'] if rec['focusable']
+  return [false, '那一角此刻握着焦点：hasFocus=true'] if rec['hasFocus']
+  ticks = rec['ticks'].to_i
+  return [false, '帧循环一次没走：ticks=0'] if ticks.zero?
+  sleep (2 * (conf['appearance']['frameIntervalMs'].to_i.nonzero? || 1000)) / 1000.0 + 0.6
+  later = JSON.parse(shell(args, "cat #{APK_FILES}/youban-petcorner.json").gsub(/\r\n?/, '')[/\{.*\}/])
+  if later['ticks'].to_i <= ticks
+    return [false, "帧循环停着：ticks #{ticks} → #{later['ticks'].inspect}（契约 #{conf['appearance']['frameIntervalMs']}ms 一帧）"]
+  end
+  if in_place['overlapSubtitleBand'] != false || in_place['focusable'] != false || in_place['surface'] != 'self'
+    return [false, "契约 pet.inPlace 那几条不阻断的口径变了：#{in_place.select { |k, _| %w[overlapSubtitleBand focusable surface].include?(k) }.inspect}"]
+  end
+  unless rec['surface'] == 'self'
+    return [false, "那一角报自己不在这一屏里：surface=#{rec['surface'].inspect}（应是 self——它不走那一层）"]
+  end
+
+  [true, format('机型 %s 在名单里 · 画了 %s · 落在角上 %s（字幕带上沿 %d）· 不吃焦点 · 帧走了 %d→%d 步',
+                model, rec['drawn'].inspect, box.inspect, band, ticks, later['ticks'])]
 end
 
 # 本进程用了多少：这台电视上老那版 top 没有 -b、列位各家不同，dumpsys cpuinfo 闲置时根本不列这一行，

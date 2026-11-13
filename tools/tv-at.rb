@@ -153,6 +153,9 @@ end
 # 它们只能证明东西落到了设备、码位是对的；字形画得对不对仍由上面那八步的像素比对管（F17）。
 APK_PACKAGE = 'com.youban.tv'
 APK_FILES = "/sdcard/Android/data/#{APK_PACKAGE}/files".freeze
+# 调试态那一个文件的名字只在这一处读：契约（这一份打进 APK，两台读的是同一份）。
+DEV_FLAG = "#{APK_FILES}/" + JSON.parse(File.read(File.join(__dir__, '..', 'contract', 'contract.json')))
+                            .dig('layering', 'debug', 'flagFile')
 
 def shell(args, cmd)
   IO.popen(['adb', '-s', args[:serial].to_s, 'shell', cmd], err: %i[child out], &:read).to_s
@@ -228,7 +231,7 @@ end
 def screen_bounds(args)
   out = shell(args, 'dumpsys activity top').gsub(/\r/, '')
   bounds = {}
-  out.scan(%r{(-?\d+),(-?\d+)-(-?\d+),(-?\d+)\s+#\S*\s*app:id/(badge|sentence|panels|foot)}) do |_l1, t1, _l2, t2, id|
+  out.scan(%r{(-?\d+),(-?\d+)-(-?\d+),(-?\d+)\s+#\S*\s*app:id/(badge|sentence|panels|foot|petCorner)}) do |_l1, t1, _l2, t2, id|
     bounds[id] = [t1.to_i, t2.to_i]
   end
   bounds
@@ -257,10 +260,25 @@ def probe_layout(args)
   bad = []
   shots.each do |name, b|
     if b.size < 4
-      bad << "#{name}只读到 #{b.size} 块（四块都要在：#{(%w[badge sentence panels foot] - b.keys).join('/')} 没见着）"
+      need = %w[badge sentence panels foot petCorner]
+      bad << "#{name}只读到 #{b.size} 块（这五块都要在：#{(need - b.keys).join('/')} 没见着）"
       next
     end
-    b.keys.combination(2).each do |x, y|
+    # 角上那一块（PET-09）也在这条竖链里，它自己占一段：不许压正文，也不许和角标同一格里左右叠着。
+    # 那条竖着的链是 D87：四块不许叠放；加了那一角就是五块，这条跟着算五块。
+    if b.key?('petCorner')
+      %w[sentence panels foot].each do |other|
+        next unless b.key?(other)
+        px = overlap_px(b['petCorner'], b[other])
+        bad << "#{name}：那一角压到 #{other} 上了（竖直叠 #{px}px）" if px.positive?
+      end
+      band = screen_height(args) * 85 / 100
+      bad << "#{name}：那一角落进字幕带了（下边缘 #{b['petCorner'][1]} > #{band}）" if b['petCorner'][1] > band
+      if b.key?('badge') && overlap_px([b['petCorner'][0], b['petCorner'][1]], [b['badge'][0], b['badge'][1]]).positive?
+        bad << "#{name}：那一角与角标左右叠在同一格里"
+      end
+    end
+    b.keys.reject { |k| k == 'petCorner' }.combination(2).each do |x, y|
       px = overlap_px(b[x], b[y])
       bad << "#{name}：#{x} 与 #{y} 在竖直方向叠了 #{px}px" if px.positive?
     end
@@ -280,7 +298,7 @@ def probe_layout(args)
   return [false, bad.join('；')] unless bad.empty?
 
   detail = shots.map { |n, b| "#{n} #{b.size} 块两两不叠" }.join(' · ')
-  [true, detail + ' · 排布是一条竖链，四块各自一段']
+  [true, detail + ' · 排布是一条竖链，各自一段（含角上那一块）']
 end
 
 # 两端同源：把设备上的事件账读回 Mac，喂给 Ruby 那份规范模型，再与设备自己算的那份逐字段比。
@@ -505,114 +523,102 @@ def probe_switch(args)
         "#{fields.size} 个字段与规范模型逐位相同"]
 end
 
-# L3 那一张：离开本应用仍可见、不抢焦点、不进字幕带；装完默认不开（LAYER-13、ONBOARD-06、F30）。
+# 那一层出不出，由**内核那份 surface** 说（spec/LAYER.md#LAYER-15、D94、D98）——不是壳看 nextAction 自己判，
+# 也不是那条授权挡着。1.0 的现值下这台落层是 L1（F12：focused 站不住 → ambient），低于
+# contract.layering.overlay.fromTier（L2），所以**给了那条授权也不该去加那个窗**。
+# 这条比原来的「授权后那一张必须出来」更硬，也不再赌那 4 秒的授权时限（F30）。
 def probe_overlay(args)
   return [false, '没装 com.youban.tv：先 sh device/android/build-apk.sh && adb install -r'] if
     shell(args, "pm list packages #{APK_PACKAGE}").strip.empty?
 
   raw_size = shell(args, 'wm size')
-  width = raw_size[/(\d+)x\d+/, 1].to_i
   height = raw_size[/\d+x(\d+)/, 1].to_i
-  return [false, "读不到屏幕尺寸：#{raw_size.strip.inspect}"] if width.zero? || height.zero?
+  return [false, "读不到屏幕尺寸：#{raw_size.strip.inspect}"] if height.zero?
 
-  # 装完默认不开：先把这条权限收回来自系统，看它是不是真的什么都不做。
-  shell(args, "appops set #{APK_PACKAGE} SYSTEM_ALERT_WINDOW deny")
-  shell(args, "am force-stop #{APK_PACKAGE}")
-  shell(args, "rm -f #{APK_FILES}/#{EVENTS_FILE} #{APK_FILES}/youban-overlay.json #{APK_FILES}/youban-plan*.json")
-  shell(args, 'input keyevent 224')
-  shell(args, "am start -n #{APK_PACKAGE}/.MainActivity")
-  sleep 3
-  [['WATCHED', 'member:kid', '--el ms 2100000'],
-   ['PLAN_SIGNED', 'member:kid', '--el version 1']].each do |kind, who, extra|
-    broadcast(args, ['--es', 'kind', kind, '--es', 'profile', who] + extra.split(' '))
-    sleep 1
-  end
-  mine = KernelFromEvents.call(shell(args, "cat #{APK_FILES}/#{EVENTS_FILE}").gsub(/\r/, ''), device_plans(args))
-  return [false, "Mac 这边的规范模型没出结论：#{mine}"] unless mine.is_a?(Hash)
-  if mine['nextAction'].to_s =~ /\A(agreement|none)\z/
-    return [false, "这一轮本就不该出那一张，用例摆错了：#{mine['nextAction'].inspect}"]
-  end
-
-  shell(args, 'input keyevent 3') # HOME：离开本应用，这才是 L3 那一张的时机
-  sleep 2
-  off = overlay_record(args)
-  return [false, '没读到 youban-overlay.json'] if off.nil?
-  if off['shown']
-    return [false, '悬浮窗权限没授予却显示了那一张：装完默认不开这条不成立']
-  end
-  if off['attempted']
-    return [false, '权限没授予还是去加了那个窗：装完默认不开这条只靠系统挡着，代码自己没守']
-  end
-
-  # 这台设备上的 appops 是带时限的（appops get 里能看到 duration=+4s）：授权几秒后自己收回，
-  # 于是「那一张出没出」会变成看运气。重新授权再走一遍，最多三次；三次还不认，
-  # 就如实报这台设备留不住这条授权——那是设备事实，不是通过。
-  tries = 0
-  on = nil
-  loop do
-    tries += 1
-    shell(args, "appops set #{APK_PACKAGE} SYSTEM_ALERT_WINDOW allow")
-    shell(args, "am force-stop #{APK_PACKAGE}")
+  steps = lambda do
+    shell(args, 'am force-stop #{APK_PACKAGE}')
+    shell(args, "rm -f #{APK_FILES}/#{EVENTS_FILE} #{APK_FILES}/youban-overlay.json")
     shell(args, 'input keyevent 224')
     shell(args, "am start -n #{APK_PACKAGE}/.MainActivity")
+    sleep 3
+    [['WATCHED', 'member:kid', '--el ms 2100000'],
+     ['PLAN_SIGNED', 'member:kid', '--el version 1']].each do |kind, who, extra|
+      broadcast(args, ['--es', 'kind', kind, '--es', 'profile', who] + extra.split(' '))
+      sleep 1
+    end
+    shell(args, 'input keyevent 3') # HOME：那一层的时机就是「离开本应用」
     sleep 2
-    shell(args, 'input keyevent 3')
-    sleep 1
-    on = overlay_record(args)
-    break if on && on['shown']
-    break if tries >= 3
-  end
-  return [false, '授权后仍没读到那一张的记录'] if on.nil?
-  unless on['shown']
-    why = on['refuse'].to_s
-    why = on['attempted'] ? '系统没让那个窗上来（授权可能几秒就被收回，试了 '                            "#{tries} 次）" : '这台设备留不住这条授权（重授 ' + tries.to_s + ' 次都没赶上）' if why.empty?
-    return [false, "授权后那一张没出来：#{why}"]
-  end
-  text = on['text'].to_s
-  return [false, '那一张是空的：内核那句没搬过来'] if text.strip.empty?
-  unless text == mine['text']
-    return [false, "那一张说的话与内核不同：#{text.inspect} ≠ #{mine['text'].inspect}"]
   end
 
-  box = on['rect']
-  return [false, '量不到那一张的位置'] unless box.is_a?(Array) && box.size == 4
-  band = (height * (1 - 0.15)).round # 字幕带那一截不许进（契约 layering.overlay.subtitleBandPct）
-  if box[3].to_i > band
-    return [false, "那一张压进字幕带了：下边缘 #{box[3]} > #{band}"]
+  shell(args, "appops set #{APK_PACKAGE} SYSTEM_ALERT_WINDOW deny")
+  steps.call
+  off = overlay_record(args)
+  return [false, '没读到 youban-overlay.json'] if off.nil?
+  if off['shown'] || off['attempted']
+    return [false, "内核没说该出这一层却加了窗：attempted=#{off['attempted'].inspect} shown=#{off['shown'].inspect}"]
   end
-  unless on['rendered'].to_s == text
-    return [false, "记录里是内核那句，交给那一张画的却是另一句：#{on['rendered'].inspect}"]
+
+  # 这条授权**给满**再走一遍。以前这一路要赌 appops 那 4 秒时限（F30），现在不赌了：
+  # 出不出由内核说，那这一趟的结论与授权无关——attempted 还是假才算这条真的听内核。
+  shell(args, "appops set #{APK_PACKAGE} SYSTEM_ALERT_WINDOW allow")
+  steps.call
+  on = overlay_record(args)
+  return [false, '授权那一路没读到记录'] if on.nil?
+  if on['shown'] || on['attempted']
+    return [false, "那条授权一给就去加窗了——这一层还是权限说了算，不是内核说了算：" \
+                   "attempted=#{on['attempted'].inspect}"]
   end
-  # 这一台用 screencap 拍不到悬浮窗那一层（facts/DEVICES.md#F30：两张截图逐格一样）——
-  # 所以「画出来了没有」不靠截图判，读窗口管理器那一手：窗口在不在、可见不可见。
+
+  # 第三条腿：**点名验一次这一层的通路**。产品那条路现在不出这一层（落层没到 L2），
+  # 但「这台电视到底画不画得出这个窗」是一条设备事实，不能一直靠猜（F44）。
+  # 走的是调试那一个文件里的 overlay（contract.layering.debug.values 那一格）：它不改产品规则，
+  # 自证里带着 forced=true 与产品当时真正给的 surface，谁也不会把它当成产品上出现过。
+  shell(args, "echo overlay > " + DEV_FLAG)
+  steps.call
+  forced = overlay_record(args)
+  shell(args, "echo off > " + DEV_FLAG)
+  return [false, '点名要验这一层却没读到记录（那个文件是不是没被读到？）'] if forced.nil?
+  unless forced['forced']
+    return [false, "自证里 forced 不是真：#{forced['forced'].inspect}——那这一张是产品那条路给的，不是点名验的"]
+  end
+  return [false, "点名了还是没去加窗：refuse=#{forced['refuse'].inspect}"] unless forced['attempted']
+  unless forced['shown']
+    return [false, "加了窗但没显示：refuse=#{forced['refuse'].inspect}" \
+                   '（这台设备的授权时限见 F30：可能几秒内就被收回）']
+  end
+  fbox = forced['rect']
+  return [false, '这一张量不到落点'] unless fbox.is_a?(Array) && fbox.size == 4
+  fband = (height * 0.85).round
+  return [false, "这一张压进字幕带了：下边缘 #{fbox[3]} > #{fband}"] if fbox[3].to_i > fband
   windows = shell(args, 'dumpsys window windows')
-  # 悬浮窗那一层的窗口在窗口管理器里长这样：Window #N Window{... u0 Sys2038:com.youban.tv/...}
-  # 2038 是 TYPE_APPLICATION_OVERLAY（API 26+），2002 是 TYPE_PHONE（这台手机是 API 25）；
-  # 它带着 activity 的名字，因为窗口令牌挂在 activity 上。截图拍不到这一层（F30）。
-  mine = overlay_window(windows)
-  return [false, "窗口列表里找不到这一张：#{windows.to_s.lines.grep(/youban/).first.to_s.strip}"] if mine.nil?
-  vis = overlay_visibility(mine)
-  return [false, "那一张的窗口在，但可见性不对：#{vis.inspect}"] unless vis[:visible]
-
-  before_vis = vis
-  # 真实遮挡：换一个前台应用上去，那一张该还在（L3 的定义就是「离开本应用仍可见」，
-  # 它在应用之上，不是被内容盖住的那一层）。这一条以前只在文档里写着。
+  win = overlay_window(windows)
+  return [false, "窗口管理器里没有这一格：#{windows.to_s.lines.grep(/youban/).first.to_s.strip}"] if win.nil?
+  vis = overlay_visibility(win)
+  return [false, "窗口在但不可见——画没画出来不能靠程序自报（F30）：#{vis.inspect}"] unless vis[:visible]
+  unless forced['rendered'].to_s == forced['text'].to_s && !forced['text'].to_s.strip.empty?
+    return [false, "这一张说的话与交给它画的那句不同：#{forced['text'].inspect} / #{forced['rendered'].inspect}"]
+  end
   shell(args, 'am start -a android.settings.SETTINGS')
   sleep 3
-  over = shell(args, 'dumpsys window windows')
-  mine2 = overlay_window(over)
-  if mine2.nil?
-    return [false, "换到别的应用后那一张不见了：#{over.to_s.lines.grep(/youban/).first.to_s.strip}"]
-  end
-  vis2 = overlay_visibility(mine2)
-  unless vis2[:visible]
-    return [false, "换到别的应用后那一张不显示了：之前 #{before_vis.inspect} · 现在 #{vis2.inspect}"]
+  win2 = overlay_window(shell(args, 'dumpsys window windows'))
+  if win2.nil? || !overlay_visibility(win2)[:visible]
+    return [false, '换到别的应用后这一层不在了——那就不叫屏外那一层']
   end
 
-  shot_diff, = snap_pair(args)
-  [true, "离开本应用那一张出来了（#{text}），落在字幕带以上（下边缘 #{box[3]} ≤ #{band}），" \
-        "且不抢焦点；换到别的应用后那一张还在；截图里那一层有画面（整屏差 #{shot_diff}）——" \
-        '装完默认不开也验了']
+  mine = KernelFromEvents.call(shell(args, "cat #{APK_FILES}/#{EVENTS_FILE}").gsub(/\r/, ''), device_plans(args))
+  tier = mine.is_a?(Hash) ? mine['tier'] : '?'
+  surf = mine.is_a?(Hash) ? Array(mine['surface']).join('/') : '?'
+  if mine.is_a?(Hash) && Array(mine['surface']).include?('overlay')
+    return [false, "内核那份 surface 里有 overlay，设备却没加窗——两头对不上：#{surf}"]
+  end
+
+  # 这一层在这台到不了，所以那三条（落点让字幕、换到别的应用后那一张还在、不抢焦点）**这条自检量不到**。
+  # 不许拿「没报错」当绿：在这儿把没验的写明。
+  [true, "产品那条路：这一层没出现，**给了授权也没去加窗**——出不出由内核说（surface=#{surf.inspect}、" \
+         "tier=#{tier}，低于 layering.overlay.fromTier L2）。通路那条：**点名验这一次它画出来了**——" \
+         "窗加上了、窗口管理器里可见、落在字幕带以上（下边缘 #{fbox[3]} ≤ #{fband}）、" \
+         '换到别的应用后还在、说的话就是内核那句（自证 forced=true，产品当时给的 surface 是 ' \
+         "#{forced['productSurface'].inspect}）"]
 end
 
 # 悬浮窗那一格在窗口管理器里的名字有几种写法：带 activity 的（Sys2038:包名/组件）、

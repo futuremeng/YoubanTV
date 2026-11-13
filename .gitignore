@@ -22,5 +22,9 @@ panel/public/assets/vendor/
 # 打出来的包与本地测试密钥，都不入库
 device/android/out/
 
+# 契约的入库副本只留 contract/contract.json 那一份：这一份是 device/android/build-apk.sh
+# 每次打包从源头拷出来的，入库就会漂（HEAD 上那一份已经和源头不一致过一次，D54）。
+device/android/app/src/main/assets/contract.json
+
 # 内容包是本地导出产物，不入库（PACK-09、trackedInRepo=false）；签名 key 也不入库。
 packs/

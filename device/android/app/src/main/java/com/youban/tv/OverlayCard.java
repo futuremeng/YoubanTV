@@ -39,6 +39,9 @@ final class OverlayCard {
     private static String petWhy;
     private static String[] petFrames;
     private static int petFrame;
+    // 帧循环到底走了几次：应用内那一角早就自证这一项（ticks），那一层这一路以前只能靠
+    // 「窗在不在」——而「窗在」不等于「那一块在呼吸」。这一格就是补那一格（PET-07）。
+    private static int petTicks;
     private static final Handler ticker = new Handler(Looper.getMainLooper());
     private static final Runnable breathing = new Runnable() {
         @Override
@@ -47,7 +50,13 @@ final class OverlayCard {
                 return;
             }
             petFrame = (petFrame + 1) % petFrames.length;
+            petTicks++;
             paintFrame();
+            // 自证里那一格 ticks 要量得到，就得在帧真的走过之后回写一次；只在**头三帧**回写，
+            // 之后不再写——每秒一笔 I/O 是 PET-07 不要的东西。
+            if (petTicks <= 3) {
+                MainActivity.writeOverlayRecord();
+            }
             ticker.postDelayed(this, PetArt.intervalMs(pet.getContext()));
         }
     };
@@ -99,6 +108,7 @@ final class OverlayCard {
         }
         // 权限没授予就连窗都不加——这一句是「装完默认不开」的实现，不是判断（ONBOARD-06）。
         if (!allowed(c)) {
+            refuse = "那条授权不在，所以窗都没去加"; // 不写出来，这一路只能报一个「没显示」，又得靠猜（F30）
             return false;
         }
         petShown = petName;
@@ -206,7 +216,7 @@ final class OverlayCard {
         String box = petRect == null ? "null"
                 : "[" + petRect[0] + "," + petRect[1] + "," + petRect[2] + "," + petRect[3] + "]";
         return ",\"pet\":" + (petShown == null ? "null" : "\"" + MainActivity.quote(petShown) + "\"")
-                + ",\"petRect\":" + box + ",\"petWhy\":\"" + MainActivity.quote(petWhy) + "\"";
+                + ",\"petRect\":" + box + ",\"petTicks\":" + petTicks + ",\"petWhy\":\"" + MainActivity.quote(petWhy) + "\"";
     }
 
     static int[] petRect() {
@@ -267,6 +277,7 @@ final class OverlayCard {
         petWhy = null;
         petFrames = null;
         petFrame = 0;
+        petTicks = 0;
         petRect = null;
         if (view != null) {
             try {

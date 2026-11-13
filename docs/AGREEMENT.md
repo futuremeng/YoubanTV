@@ -1,6 +1,6 @@
 # 建立约定（AGREEMENT）
 
-规格条目在 [`../spec/AGREE.md`](../AGREE.md)，字段/类别/默认值/首启步骤的**数据**在
+规格条目在 [`../spec/AGREE.md`](../spec/AGREE.md)，字段/类别/默认值/首启步骤的**数据**在
 [`../contract/contract.json`](../contract/contract.json) 的 `agreement` 一节。这一页只写流程与取舍。
 
 ## 1. 一句话

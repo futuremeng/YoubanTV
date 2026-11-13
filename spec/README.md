@@ -1,9 +1,11 @@
 # spec/ —— 行为规格条目
 
 一条一个 id，格式 `<域>-<序号>`；**同一条规则的第二种情形可加小写字母后缀**（如 `DAY-04b`），
-它仍是独立条目，引用与 `SPEC:` 标签里写全带后缀的 id。源文件头部标注 `// SPEC: COMMIT-04`。CI 已实现的静态检查五项：
-上游标识只在登记位置出现（`docs/PROVENANCE.md` 等）；`SPEC:` 引用的条目存在；新增出网地址先登记；
-内核不含执行手段与包名；跨身份写入路径不存在。**数据侧的契约引用门已实现**
+它仍是独立条目，引用与 `SPEC:` 标签里写全带后缀的 id。源文件头部标注 `// SPEC: COMMIT-04`：现在带标签的是
+model/ 与 tools/ 的 Ruby 源码，core/ 的 `.kt` 与 device/ 的 `.java` 还没带——份数不写在文档里（写死就会漂），
+CI 那一步打印真实比值并列出没带标签的文件名（`.github/workflows/checks.yml`）。CI 今天真的在跑的静态检查五项：上游标识只在登记位置
+出现（`docs/PROVENANCE.md` 等）；`SPEC:` 引用的条目存在；新增出网地址先登记；core/ 不依赖 `android.*`
+与 `androidx.*`；阻断观看的路径与读画面/声音的那批 API 不存在。跨身份写入那一条不在 CI 里扫词，由下面那道数据侧的门守
 （[`../tools/check-contract-refs.sh`](../tools/check-contract-refs.sh)：`contract/contract.json` 与
 `fixtures/*.yaml` 里引用的每个条目必须存在，且不得出现禁止字段与退役取值）。
 **还差一道未实现**：契约级条目至少被一处实现与一处测试引用（需代码，M1 落地）。

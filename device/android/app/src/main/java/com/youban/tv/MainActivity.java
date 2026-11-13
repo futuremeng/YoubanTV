@@ -61,7 +61,8 @@ public class MainActivity extends Activity {
     static final String PUBLIC_DIR = "/sdcard/Download";
 
     private String fontNote = null;
-    private String debugSource = null;
+    // static 的理由与 displayed 同一处：广播那一路叫醒的是另一个实例，实例字段会让「这一层为什么没出」记到没人读的那份上。
+    private static String debugSource = null;
     // 这一屏正在显示的那份结论。按键时看的是它，不在按键那一刻重跑内核。
     // static 是有意的：广播用 CLEAR_TOP 起Activity 时可以另起一个实例，实例字段会让按键落到
     // 另一个实例上、看到的是自己那份旧结论（真机上就是「按键像没被听见」，见 F22）。
@@ -71,7 +72,7 @@ public class MainActivity extends Activity {
     private boolean fromLauncher = false;
     private long coldStartAt = 0L;
     private int rosterIndex = 0; // 换那一屏的光标在第几档（名单由内核从账里给）
-    private boolean noPlan = false; // 这台设备还没存过约定方案（AGREE-13）
+    private static boolean noPlan = false; // 这台设备还没存过约定方案（AGREE-13）
     private TextView sentence;
     private TextView badge;
     private TextView foot;
@@ -163,7 +164,7 @@ public class MainActivity extends Activity {
                 // 拉起失败只说一句事实，重试次数由 startup.autoOpen.retries 那一处给（0）：这里不排退避表。
                 String said = field(shape, "failLine", "");
                 if (!said.isEmpty()) {
-                    OverlayCard.show(getApplicationContext(), said, petName(), petWhy);
+                    OverlayCard.show(getApplicationContext(), said, petName(this), petWhy);
                 }
             }
         }
@@ -311,24 +312,39 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        String state = "";
+        try {
+            state = stateJson();
+        } catch (RuntimeException ignored) {
+            // 算不出结论就没有这一张：不在这里编一句，也不留在屏上（F21 那一条的同一家族）。
+        }
+        showOverlay(this, state, forceOverlayOnce(this));
+    }
+
+    /**
+     * 那一层唯一的落地点。出不出**只由内核给的 surface 说**（LAYER-15、D94）：看它 surface 里有没有
+     * overlay 这一项，不看 nextAction 自己判——以前就是看 nextAction 判的，于是 L1.5（只该一个角标）
+     * 也弹过全屏那一张。调试文件里写着 overlay 是开发者**点名要量这一层的通路**（F44、D98）：
+     * 产品那条规则一个字不改，自证里写明 forced=true 与产品当时真正给的 surface，两条不许混着说。
+     *
+     * <p>onStop 与 {@link #overlayNow} 共用这一句是有意的：落地要的是「我们这一屏没到过前台也能把
+     * 这一层摆上去」，那判定与自证就不许有第二份（D55：判定不许有两套）。
+     */
+    static void showOverlay(Context c, String state, boolean forced) {
         boolean shown = false;
         String rect = "null";
         String said = null;
         try {
-            String state = stateJson();
             String action = field(state, "nextAction", "");
-            // 这一层出不出由内核说（LAYER-15、D94）：看它给的 surface 里有没有 overlay 这一项，
-            // 不看 nextAction 自己判——以前就是看 nextAction 判的，于是 L1.5（只该一个角标）也弹过全屏那一张。
-            // 开发调试态那一晚内核会把这一项拿掉（天花板压到 L1.5），角标与常驻那一栏照旧。
             if (!action.isEmpty() && !"agreement".equals(action) && !"none".equals(action)
-                    && surfaceHas(state, "overlay")) {
+                    && (forced || surfaceHas(state, "overlay"))) {
                 said = field(state, "text", "");
                 if (said.isEmpty()) {
                     said = null;
-                } else if (OverlayCard.show(getApplicationContext(), said, petName(), petWhy)) {
-                    // 用 application context：在 onStop 里加窗时 activity 的窗口令牌正在拆，
+                } else if (OverlayCard.show(c.getApplicationContext(), said, petName(c), petWhy)) {
+                    // 用 application context：加窗时 activity 的窗口令牌正在拆，
                     // 用 activity 加进去的窗只有记录没有画面（mHasSurface=false，F30）。
-                                        // 布局落在下一帧：等到量到真实落点为止，量不到就用预测值。
+                    // 布局落在下一帧：等到量到真实落点为止，量不到就用预测值。
                     int[] box = OverlayCard.rect();
                     int waited = 0;
                     while (waited < 20 && (box == null || box[3] <= box[1])) {
@@ -347,12 +363,47 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (RuntimeException ignored) {
-            // 算不出结论就没有这一张：不在这里编一句，也不留在屏上（F21 那一条的同一家族）。
+            // 同上：这一张宁可没有。
         }
-        // 那一块那三项归 OverlayCard 自己拼（它持有那三个值）：调用处排参数错过一次位。
-        write(path(this, OVERLAY_NAME, true),
-                overlayRecord(OverlayCard.attempted(), shown, rect, said, OverlayCard.rendered(),
-                        OverlayCard.refuse()) + OverlayCard.petRecord() + "}");
+        recordContext = c.getApplicationContext();
+        recordState = state;
+        recordForced = forced;
+        recordShown = shown;
+        recordRect = rect;
+        recordText = said;
+        writeOverlayRecord();
+    }
+
+    // 自证那五格在这一处存着：帧循环那一步回写时拼不出第二份（F30：记录比画面先说谎就比没记录更坏）。
+    private static Context recordContext;
+    private static String recordState = "";
+    private static boolean recordForced;
+    private static boolean recordShown;
+    private static String recordRect = "null";
+    private static String recordText;
+
+    /** 那一层的自证只由这一句写。 */
+    static void writeOverlayRecord() {
+        Context c = recordContext;
+        if (c == null) {
+            return;
+        }
+        write(path(c, OVERLAY_NAME, true),
+                overlayRecord(OverlayCard.attempted(), recordShown, recordRect, recordText, OverlayCard.rendered(),
+                        OverlayCard.refuse())
+                + ",\"forced\":" + (recordForced ? "true" : "false")
+                + ",\"productSurface\":\"" + surfaceOf(recordState) + "\""
+                + OverlayCard.petRecord() + "}");
+    }
+
+    /**
+     * 不经过我们这一屏的那一次加窗（落地缺的那一块）：这一层要盖住的是**别人的画面**，
+     * 而那种时候我们这一屏往往根本没到过前台、进程都可能已被系统回收。入口是 StateReceiver
+     * 那条广播——它能把进程叫醒，叫醒了就把这一层摆上去，**不把这一屏顶上去**（顶上去就不是「离开时才在」了）。
+     * 判定、自证、forced 那一条全都走 {@link #showOverlay}，不新开第二套。
+     */
+    static void overlayNow(Context c) {
+        showOverlay(c, stateJson(c), forceOverlayOnce(c));
     }
 
     /** 回到前台就收掉那一张：L3 是「离开时才在」，不是常驻（LAYERING §1）。 */
@@ -668,15 +719,15 @@ public class MainActivity extends Activity {
      * 这台设备该不该画角上那一块、画哪一只：判定在 Kernel.pet 那一处（名单说了算，两个内核比过），
      * 这里只把方案与机型递过去（spec/PET.md#PET-07、D83）。
      */
-    private String petName() {
-        String plan = read(path(this, PLAN_NAME, false));
+    private static String petName(Context c) {
+        String plan = read(path(c, PLAN_NAME, false));
         if (plan == null) {
             plan = read(PUBLIC_DIR + "/" + PLAN_NAME);
         }
         try {
             String name = Kernel.pet(plan == null ? "{}" : plan, Build.MODEL);
             // 画与不画都要说得出为什么：名单里有它却没画，是最难查的那种错（本机看到的是哪一份契约、哪个机型）。
-            petWhy = name == null ? listedNote() : null;
+            petWhy = name == null ? listedNote(c) : null;
             return name;
         } catch (RuntimeException e) {
             // 内核没跑起来就不画：那一块不是结论，缺它不欠什么。但**为什么没画**要能报出来，
@@ -688,15 +739,15 @@ public class MainActivity extends Activity {
                 why.append("\n  at ").append(e.getStackTrace()[k].toString());
             }
             petWhy = why.toString();
-            write(path(this, "youban-pet.txt", true), petWhy);
+            write(path(c, "youban-pet.txt", true), petWhy);
             return null;
         }
     }
 
     /** 内核说「不画」时的两句诊断：这台设备看到的名单里有几台、本机机型是什么（PET-07）。 */
-    private String listedNote() {
+    private static String listedNote(Context c) {
         try {
-            org.json.JSONArray list = new org.json.JSONObject(read(path(this, CONTRACT_NAME, true)))
+            org.json.JSONArray list = new org.json.JSONObject(read(path(c, CONTRACT_NAME, true)))
                     .getJSONObject("pet").getJSONObject("appearance").optJSONArray("measuredOn");
             return "本机看到的名单 " + (list == null ? "没有这一格" : list.length() + " 台")
                     + " · Build.MODEL=" + Build.MODEL;
@@ -706,6 +757,21 @@ public class MainActivity extends Activity {
     }
 
     /** 结论在设备上算出来：事件账 + 当日方案 → 内核。别人算好推上来的那份只当调试兜底。 */
+    /** 调试文件里写着 overlay 就是点名要验这一层的通路（见 showOverlay 那一段、F44）。 */
+    private static boolean forceOverlayOnce(Context c) {
+        return "overlay".equals(devMode(c));
+    }
+
+    /** 产品那条路当时给的 surface，原样带进自证，免得通路验证被当成产品呈现。 */
+    private static String surfaceOf(String state) {
+        int at = state == null ? -1 : state.indexOf("\"surface\":[");
+        if (at < 0) {
+            return "";
+        }
+        int end = state.indexOf(']', at);
+        return end > at ? state.substring(at + 11, end).replace("\"", "") : "";
+    }
+
     /** 内核那份的 surface 里有没有那一项（那一层该不该出只看这一项）。 */
     private static boolean surfaceHas(String json, String want) {
         int at = json == null ? -1 : json.indexOf("\"surface\":[");
@@ -725,7 +791,7 @@ public class MainActivity extends Activity {
         if (petCorner == null) {
             return;
         }
-        String name = petName();
+        String name = petName(this);
         lastPetName = name;
         petInFrames = name == null ? null : PetArt.frames(this, name);
         if (petInFrames == null || petInFrames.length == 0) {
@@ -806,14 +872,14 @@ public class MainActivity extends Activity {
     }
 
     /** 开发调试态那一个文件里写了什么（没这个文件就是 null）；文件名从契约读，不重复写一遍。 */
-    private String devMode() {
+    private static String devMode(Context c) {
         try {
-            String name = new org.json.JSONObject(read(path(this, CONTRACT_NAME, true)))
+            String name = new org.json.JSONObject(read(path(c, CONTRACT_NAME, true)))
                     .getJSONObject("layering").getJSONObject("debug").optString("flagFile", DEV_MODE_FALLBACK);
             if (name.isEmpty()) {
                 name = DEV_MODE_FALLBACK;
             }
-            String v = read(path(this, name, false));
+            String v = read(path(c, name, false));
             if (v == null) {
                 v = read(PUBLIC_DIR + "/" + name); // 装机脚本往外部目录写那一份，不用重编 APK
             }
@@ -828,7 +894,16 @@ public class MainActivity extends Activity {
     }
 
     private String stateJson() {
-        String plan = read(path(this, PLAN_NAME, false));
+        return stateJson(this);
+    }
+
+    /**
+     * 结论在设备上算出来这一条**只有这一个入口**：界面、那一层、广播那一路叫的都是这一句（D55）。
+     * 它是 static 的，为的是「我们这一屏不在前台时也算得出结论」——那一层要盖别人的画面，
+     * 那一刻没有 activity 可依赖。
+     */
+    static String stateJson(Context c) {
+        String plan = read(path(c, PLAN_NAME, false));
         if (plan == null) {
             plan = read(PUBLIC_DIR + "/" + PLAN_NAME);
         }
@@ -840,16 +915,20 @@ public class MainActivity extends Activity {
         // 到这里一定有方案可算：没存过就按契约那张默认表算。结论一律是设备自己算的，
         // adb 塞进来的那份（STATE_NAME）不再当结论用——它只在这台设备上算不出来时当排版兜底。
         try {
-            String events = read(path(this, EVENTS_NAME, false));
+            String events = read(path(c, EVENTS_NAME, false));
             // 开发调试态那两条递过去（LAYER-15）：文件在不在与现在是几点。这一层不自己判窗口——
             //  quietFromHour 那一格在契约那一处，窗口那条规则只由内核答。
-            boolean quiet = devMode() != null;
-            Integer hour = "any".equals(devMode()) ? null : Integer.valueOf(hourOfDay());
-            String local = Kernel.state(events == null ? "" : events, plan, profile(), strength(), null,
+            String dev = devMode(c) == null ? null : devMode(c).trim();
+            // 写着 quiet 或 any 才算在。**空、off、别的一律算关**：装机把这台设备释放出来就是写 off——
+            // 以前这句是 devMode() != null，于是写了 off 也算调试态开着，等于那句释放没生效。
+            // 写着 overlay 是点名验那一层的通路（F44），不是开这个窗口。
+            boolean quiet = dev != null && ("quiet".equalsIgnoreCase(dev) || "any".equalsIgnoreCase(dev));
+            Integer hour = "any".equalsIgnoreCase(dev == null ? "" : dev) ? null : Integer.valueOf(hourOfDay());
+            String local = Kernel.state(events == null ? "" : events, plan, profile(c), strength(c), null,
                     null, null, quiet ? Boolean.TRUE : Boolean.FALSE, hour);
             debugSource = null;
             displayed = local;
-            write(path(this, STATE_OUT_NAME, true), local); // 给设备测试读回去比一遍
+            write(path(c, STATE_OUT_NAME, true), local); // 给设备测试读回去比一遍
             return local;
         } catch (RuntimeException e) {
                 debugSource = "内核没跑起来：" + e.getClass().getSimpleName();
@@ -859,9 +938,9 @@ public class MainActivity extends Activity {
                     trace.append("\n  at ").append(s.toString());
                     if (trace.length() > 1200) break;
                 }
-                write(path(this, "youban-kernel-error.txt", true), trace.toString());
+                write(path(c, "youban-kernel-error.txt", true), trace.toString());
                 // 设备上算不出来才退到调试来源，并在角标下面写明它是调试塞进来的，不是设备算的。
-            String pushed = read(path(this, STATE_NAME, false));
+            String pushed = read(path(c, STATE_NAME, false));
             debugSource = pushed != null ? "调试来源：adb 塞好的结论（不是设备算的）" : null;
             return pushed != null ? pushed : read(PUBLIC_DIR + "/" + STATE_NAME);
         }
@@ -1008,12 +1087,21 @@ public class MainActivity extends Activity {
     }
 
     private String profile() {
-        String v = read(path(this, "youban-profile.txt", false));
+        return profile(this);
+    }
+
+    // static 那一份只为 stateJson(Context) 服务：那一层在别人前台时也算得出一句结论，那一刻没有 activity。
+    private static String profile(Context c) {
+        String v = read(path(c, "youban-profile.txt", false));
         return v != null && !v.trim().isEmpty() ? v.trim() : "member:kid";
     }
 
     private String strength() {
-        String v = read(path(this, "youban-strength.txt", false));
+        return strength(this);
+    }
+
+    private static String strength(Context c) {
+        String v = read(path(c, "youban-strength.txt", false));
         return v != null && !v.trim().isEmpty() ? v.trim() : "negotiated";
     }
 

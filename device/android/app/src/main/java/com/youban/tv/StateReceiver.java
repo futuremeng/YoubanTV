@@ -24,6 +24,13 @@ public class StateReceiver extends BroadcastReceiver {
         //   --es debug watch [--es on off]        设备上每秒读一次「这台有没有在放声音」
         //   --es debug tone                  自己放一段音，验这条读数会不会跟着动
         // 为什么要它们：1.0 要不要用这条读数当「在看」的判据，得先有真实样本（F12 那条规矩）。
+        // 只调那一层的那一条入口（落地要的一块）：这一层要盖的是**别人的画面**，而那种时候我们这一屏
+        // 往往没到过前台。这条广播把进程叫醒，把窗摆上就收——**不 forward 到自己这一屏**，
+        // 顶上去就不是「离开时才在」了（LAYERING §1）。判定与自证走 MainActivity.overlayNow，不新开第二套。
+        if (intent.getStringExtra("overlayNow") != null) {
+            MainActivity.overlayNow(context);
+            return;
+        }
         String debug = intent.getStringExtra("debug");
         if ("watch".equals(debug)) {
             MainActivity.watchProbe(context, !"off".equals(intent.getStringExtra("on")));

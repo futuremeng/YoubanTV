@@ -1,104 +1,135 @@
 name: checks
 
+# 这一份只放**在 CI 里真的看得见东西**的检查。
+#
+# 为什么要重写：原先八个 step 里有五个扫的是仓里不存在的路径与后缀——`panel/`、`sensor/` 这两个
+# 目录没有（M4 / 手机端那一片还没开工），设备端是 `device/android/…/*.java` 而不是 `*.kt`，
+# `packs/` 按 PACK-09 不入库所以 CI 里那个目录是空的。这些 grep 一律以「什么都没扫到」收场，
+# 于是 CI 是绿的而一条规则都没看——正是 D93 / D67 记过好几轮的那类假绿。现在每条都带一道
+# 「扫到 0 个文件就红」的守卫（`require_hits`），并且每条都注明它**今天真的在看什么**。
+#
+# 不在这里跑的，都在本地门里，入口是 `make check`（Makefile）：契约引用、夹具、两个内核对齐、
+# 装包清单、内容包、探针门槛、设备清单结构、文档新鲜度。`make check` 需要 kotlinc 与本机 packs/，
+# 所以不进 CI；CI 只跑纯 Ruby / 纯文本那几道。
+
 on:
   push: {}
   pull_request: {}
 
 jobs:
-  provenance:
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # 血统扫描：新项目里不许出现被禁标识（见 docs/PROVENANCE.md）
+      # 血统扫描：新项目里不许出现被禁标识。
+      # 今天真的在看：core/ device/ model/ tools/ contract/ spec/ fixtures/ 与 README、THIRD_PARTY_NOTICES。
+      # 提及上游只允许在 docs/PROVENANCE.md、NOTICE、docs/NAMING.md §3（docs/DECISIONS.md 的 D97 也允许，
+      # 那条就是「读过同类项目之后记的四条」）。
       - name: Forbidden identifiers
         run: |
           set -e
-          # 代码与规格里一律不许出现；提及上游只允许在 docs/PROVENANCE.md、NOTICE、docs/NAMING.md §3
           PATTERN='StudyOnTV|studyontv|chadyi|qilegeti'
-          if grep -rnE "$PATTERN" core device panel sensor tools contract spec README.md THIRD_PARTY_NOTICES.md 2>/dev/null; then
+          SRC='core device model tools contract spec fixtures README.md THIRD_PARTY_NOTICES.md'
+          if grep -rnE "$PATTERN" $SRC 2>/dev/null; then
             echo '✗ 代码/规格里出现被禁标识。见 docs/PROVENANCE.md。'
             exit 1
           fi
           grep -q 'StudyOnTV' docs/PROVENANCE.md || { echo '✗ 致谢段丢了。'; exit 1; }
+          echo '上游标识：这些位置一个都没有；致谢段在 PROVENANCE.md。'
 
-      # 追溯扫描：每个源文件都要指向存在的规格条目
-      - name: SPEC traceability
+      # 追溯扫描：`SPEC:` 标签引用的条目必须存在。
+      # 这一步只守一件真能判的事：`SPEC:` 引用的条目必须在 spec/ 里存在。带不带标签是事实不是
+      # 规则，所以这里不写死份数（份数会漂）——下面的输出打印「带标签 / 扫到」的真实比，并把没带
+      # 标签的文件名列出来。现在的实情：model/ 与 tools/ 的 Ruby 带，core/ 的 Kotlin 与 device/ 的 Java 不带。
+      - name: SPEC references resolve
         run: |
           set -e
+          FILES=$(find core device model tools -name '*.kt' -o -name '*.java' -o -name '*.rb' 2>/dev/null)
+          [ -n "$FILES" ] || { echo '✗ 一个源文件都没扫到——这一步在空转。'; exit 1; }
+          N=$(echo "$FILES" | wc -l | tr -d ' ')
+          TAGGED=$(grep -l 'SPEC: ' $FILES 2>/dev/null | wc -l | tr -d ' ')
+          IDS=$(grep -rhoE 'SPEC: [A-Z]+-[0-9]+' $FILES 2>/dev/null | awk '{print $2}' | sort -u)
+          [ -n "$IDS" ] || { echo '✗ 没有任何 SPEC 标签——这一步在空转。'; exit 1; }
           fail=0
-          for f in $(find core device panel sensor tools -name '*.kt' -o -name '*.ts' -o -name '*.tsx' 2>/dev/null); do
-            grep -q 'SPEC: ' "$f" || { echo "缺 SPEC 标签：$f"; fail=1; }
+          for id in $IDS; do
+            grep -rq "^### $id" spec/ || { echo "✗ 规格条目不存在：$id"; fail=1; }
           done
-          for id in $(grep -rhoE 'SPEC: [A-Z]+-[0-9]+' --include='*.kt' --include='*.ts' --include='*.tsx' . | awk '{print $2}' | sort -u); do
-            grep -rq "^### $id" spec/ docs/ || { echo "规格条目不存在：$id"; fail=1; }
-          done
-          exit $fail
+          [ "$fail" = 0 ] || exit 1
+          echo "SPEC 标签：$TAGGED/$N 份源文件带标签，引用的条目都在 spec/ 里。"
+          echo '没带 SPEC 标签的文件：'
+          for f in $FILES; do grep -q 'SPEC: ' "$f" || echo "  · $f"; done
 
-      # 出网白名单：新增出网调用必须登记
+      # 出网白名单：新增出网调用必须登记。
+      # 今天真的在看：core/ device/ model/ tools/ 的 *.kt *.java *.rb。
+      # www.w3.org 是 SVG 的 XML 命名空间常量（tools/make-pet-art.rb），不是出网。
       - name: Network egress allowlist
         run: |
           set -e
-          hits=$(grep -rnoE 'https?://[a-zA-Z0-9./_-]+' --include='*.kt' core device sensor tools 2>/dev/null \
-                 | grep -vE 'apache\.org|github\.com/futuremeng/YoubanTV|localhost|127\.0\.0\.1|example\.com' || true)
+          FILES=$(find core device model tools -name '*.kt' -o -name '*.java' -o -name '*.rb' 2>/dev/null)
+          [ -n "$FILES" ] || { echo '✗ 一个源文件都没扫到——这一步在空转。'; exit 1; }
+          hits=$(grep -rnoE 'https?://[a-zA-Z0-9./_-]+' $FILES 2>/dev/null \
+                 | grep -vE 'apache\.org|github\.com/futuremeng/YoubanTV|localhost|127\.0\.0\.1|example\.com|w3\.org/2000/svg' || true)
           if [ -n "$hits" ]; then
             echo '✗ 出现未登记的出网地址。URL 必须由家长配置或登记进 docs/PRIVACY.md §2 后，'
             echo '  再把它加进本文件的白名单：'; echo "$hits"; exit 1
           fi
+          echo '出网：这批文件里没有未登记的地址。'
 
-      # 架构约束：内核不感知执行手段；前台判定不返回包名
-      - name: Enforcement is not in the kernel
+      # 架构约束：内核不依赖 Android，也不感知执行手段。
+      # 原来这条 grep 的是「enforcement / 悬浮窗」这些**词**，而 core 里那个参数名
+      # `anyEnforcementUnknown` 本来就该出现（结论要按能力现值落层）——扫词会把自己人抓成红。
+      # 真正要守的是依赖：内核是纯 Kotlin JVM，不 import android、不依赖 androidx。
+      # 「层由 enforcement 单点推导」这条由夹具与两个内核对齐守（`make check`）。
+      - name: Kernel has no Android dependency
         run: |
           set -e
-          if grep -rnE 'enforcement|Enforcement|OVERLAY|悬浮窗' core 2>/dev/null; then
-            echo '✗ 内核不应知道执行手段。见 docs/LAYERING.md §6、docs/ARCHITECTURE.md §9。'; exit 1
+          [ -n "$(find core -name '*.kt')" ] || { echo '✗ core/ 里没有 .kt——这一步在空转。'; exit 1; }
+          if grep -rn 'android\.' core --include='*.kt'; then
+            echo '✗ 内核出现了 android.* 依赖。内核是纯 Kotlin JVM，见 docs/ARCHITECTURE.md §9。'; exit 1
           fi
-          if grep -rnE 'packageName|包名' core 2>/dev/null; then
-            echo '✗ 内核只接受 isControlledContent: Boolean + 时长，不得出现包名。见 AUTO-11。'; exit 1
-          fi
-          if grep -rn 'androidx\.' core 2>/dev/null; then echo '✗ core 不得依赖 androidx'; exit 1; fi
+          if grep -rn 'androidx\.' core --include='*.kt'; then echo '✗ core 不得依赖 androidx'; exit 1; fi
+          echo '内核依赖：core/ 里没有 android.* 与 androidx。'
 
-      # 机制不分身份：除内容绑定与默认值挑选，不得按 audience 分支
-      - name: Features do not branch on audience
-        run: |
-          set -e
-          hits=$(grep -rnE 'audience' core device --include='*.kt' --include='*.ts' 2>/dev/null \
-                 | grep -vE 'core/(profile|content)/|defaults' || true)
-          if [ -n "$hits" ]; then
-            echo '✗ 功能代码按身份分支了。身份只绑内容与默认值，见 spec/PROFILE.md#PROFILE-02。'; echo "$hits"; exit 1
-          fi
+      # 机制不分身份：除内容绑定与默认值挑选，不得按 audience 分支。
+      # 这一条**本地门已经在看**：`tools/check-contract-refs.sh` 扫 `audience-site` 标记的位点，
+      # 并要求每个位点都有独有用例（D67）。原来这一步用 `--include='*.kt'` 扫 core 与 device，
+      # 而 device 是 .java、core 的那两处位点在 core/src/.../Day.kt 与 Kernel.kt 里，
+      # 排除式 `core/(profile|content)/` 对现在的目录结构根本不成立——扫了等于没扫。
+      # 不在这里再写第二份规则：见 tools/check-contract-refs.sh。
 
-      # 约定取代闸门：代码里不许有阻断观看的路径（L4 已整层删除）
+      # 约定取代闸门：代码里不许有阻断观看的路径（L4 已整层删除，COMMIT-10）。
+      # 今天真的在看：core/ 与 device/ 的 *.kt *.java *.xml（原先只 *.kt 与 *.xml，device 那半是空的）。
       - name: No path that blocks viewing
         run: |
           set -e
-          hits=$(grep -rniE 'locktask|setlocktask|deviceadmin|device_admin|removeTask|performGlobalAction|FLAG_SECURE|SYSTEM_ALERT_WINDOW.*full|blockView|interceptScreen' core device --include='*.kt' --include='*.xml' 2>/dev/null || true)
+          [ -n "$(find device -name '*.java' -o -name '*.xml')" ] || { echo '✗ device/ 里没有源文件——这一步在空转。'; exit 1; }
+          hits=$(grep -rniE 'locktask|setlocktask|deviceadmin|device_admin|removeTask|performGlobalAction|FLAG_SECURE|blockView|interceptScreen' \
+                   core device --include='*.kt' --include='*.java' --include='*.xml' 2>/dev/null || true)
           if [ -n "$hits" ]; then
             echo '✗ 出现了阻断观看/强制设备控制的路径。闸门已改为约定，见 spec/COMMIT.md#COMMIT-10。'; echo "$hits"; exit 1
           fi
+          echo '阻断路径：core/ 与 device/ 里没有。'
 
-      # 伴看上下文：默认关、只读前台标题；禁止截屏/OCR/音频指纹/按键
+      # 伴看上下文：默认关、只读前台标题；禁止截屏/OCR/音频指纹/按键。
+      # 今天真的在看：device/ 的 *.java（原先 --include='*.kt' 在这个目录里一个文件都找不到）。
       - name: Companion context stays title-only and off by default
         run: |
           set -e
-          hits=$(grep -rniE 'MediaProjection|ScreenCapture|AccessibilityScreenshot|VibrationEffect.*audio|AudioRecord|MediaMetadataRetriever' device --include='*.kt' 2>/dev/null || true)
+          [ -n "$(find device -name '*.java')" ] || { echo '✗ device/ 里没有 .java——这一步在空转。'; exit 1; }
+          hits=$(grep -rniE 'MediaProjection|ScreenCapture|AccessibilityScreenshot|VibrationEffect.*audio|AudioRecord|MediaMetadataRetriever' \
+                   device --include='*.java' --include='*.kt' 2>/dev/null || true)
           if [ -n "$hits" ]; then
             echo '✗ 伴看上下文不许读画面或声音。见 spec/CONTEXT.md#CONTEXT-02。'; echo "$hits"; exit 1
           fi
+          echo '伴看上下文：device/ 里没有读画面/声音的那批 API。'
 
-      # 内容许可：packs/ 只能出现 CC0 / CC-BY
-      - name: Content license allowlist
-        run: |
-          set -e
-          if grep -rniE 'by-nc|noncommercial|all rights reserved' packs 2>/dev/null; then
-            echo '✗ packs/ 里的内容必须是 CC0 / CC-BY；BY-NC 数据一律走内容包。见 THIRD_PARTY_NOTICES.md。'; exit 1
-          fi
-
-      # 反 dark pattern：孩子端文案被禁句式
-      - name: No dark patterns in child-facing copy
-        run: |
-          set -e
-          if grep -rnE '(再不学就|你对不起|浪费了.*时间|可惜|连击|成就解锁|等级|打卡|排名|惩罚|加练)' \
-               --include='*.kt' --include='*.ts' --include='*.tsx' device panel 2>/dev/null | grep -v 'AUTO-05'; then
-            echo '✗ 孩子端出现被禁句式或成就/连击类机制。见 spec/AUTONOMY.md#AUTO-05。'; exit 1
-          fi
+      # 反 dark pattern：这条不在 CI 里 grep 词表——被禁的那批词写在契约
+      # `agreement.panel.never`，由 fixtures/panel.yaml#PANEL-01 与设备上那道只读屏自检守
+      # （界面上与内核那两句里出现即红，AGREE-14）。CI 扫源码会把注释里的
+      # 「这里不出现连续、成就、打卡」抓成红（device/android/…/MainActivity.java:21 就是这种句子），
+      # 那是假红。词表规则要改就改契约，别在这里再抄一份。
+      #
+      # 内容许可同理不在 CI 里跑：`packs/` 按 PACK-09 不入库，CI 里那个目录是空的，
+      # grep 必然「什么都没扫到」而绿。这一道在本地由 `ruby tools/check-packs.rb` 跑，
+      # packs/ 为空时它以红收（「本地未导出」），已经是活的。

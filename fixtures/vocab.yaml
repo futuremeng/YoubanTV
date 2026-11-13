@@ -339,6 +339,7 @@ kvKeys: [from, to, by, role, action, kind, target, minutes, accepted, verdict, r
   packHighSchoolBound, packGradeOkG5, packGradeOkG7, packGradeOkG11,
   packAttributionLanded, packAttributionPending, packAttributionBroken,
   packTextbookFilter, packTextbookMarks, packTextbookHit,
+  startupYields,
   petStateNeverFromUsage, petNeverStateHits, petNeverState, petStateCarries, petForbiddenSingleSource, petForbiddenInText, petAutonomy, petSwitchCostItems, petPickable, petDefaultPick, petPersonalityNeverHits, petLayer, petNeverAppearanceHits, petDefaultOn, petEnabledHere, petDrawsOnlyWhenMoving, petInPlaceSurface, petInPlaceFocusable, petInPlaceOverlap, petInPlaceNotByDue, petInPlaceAlways,
   petNeverStateCount, petNoProgress, petPersonalityNeverCount, petNeverAppearanceCount,
   petGateRequiresMeasured, petMeasuredCount, petMeasuredDocumented,
@@ -402,7 +403,8 @@ conceptNames: [先批完才入账, 扣分机制, 阻断观看, 红点递进催�
 capabilityIds: [paired, cameraChannel, pause, overlay, notifications, bootReceiver,
   companionContext, mediaSession, voice, autoLaunchAtBoot, homeAssistant, motionSensor,
   proximitySensor, screenOn, screenOff, ambientLight, volume, speakerOutput, screenCapture,
-  systemPresentation, timeSource, remoteInput, offline]
+  systemPresentation, timeSource, remoteInput, offline,
+  petOverlay]
 
 # 出网开关名（contract.enums.egressSwitch + 外部端点开关）
 egressNames: [aiQuestions, aiGrade, diagnostics, companionContext, homeAssistant]
