@@ -53,6 +53,11 @@ sh tools/tv-install-1.0.sh --serial=192.168.1.44:5555
 | `SYSTEM_ALERT_WINDOW` | 应用外那一层（L3） | 降到 `ambient` 那一档，只在应用内呈现，不重试、不排队、不提示（ONBOARD-06）。某些固件重启后自己清掉，也有固件把时限压到几秒——自检会如实报（F1、F30） |
 | `GET_USAGE_STATS` | 屏上那行数字按「补算」那一条计（D92） | 回「交接」那一条：只记从这一屏打开的那一个应用那一段（DAY-12）。**这台不起常驻进程** |
 
+> **还有第三条不需要**：无障碍。同类应用用它画屏外那一层（`TYPE_ACCESSIBILITY_OVERLAY`，
+> 所以那条悬浮窗授权没显示为已授予也照样能显示，见 `facts/DEVICES.md#F43`）并顺带识别前台与被杀拉起。
+> 本项目 1.0 **不走那一路**：那是一条能读窗口内容的重权限，要它得先把它说给家长听（`D98`、`D32`）。
+> 这一层现在不出现的原因也不是权限，是**落层**没到 L2（`facts/DEVICES.md#F12`、`spec/LAYER.md#LAYER-15`）。
+
 ```sh
 adb -s <序列号> shell appops set com.youban.tv SYSTEM_ALERT_WINDOW allow
 adb -s <序列号> shell appops set com.youban.tv GET_USAGE_STATS allow

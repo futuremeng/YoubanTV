@@ -1310,7 +1310,7 @@
         "use": "L3 的应用外呈现：离开本应用仍可见的那一张",
         "declared": true,
         "implemented": true,
-        "note": "L3 那一张已落（OverlayCard）：装完默认不开、由面板授予；窗口不抢焦点（NOT_FOCUSABLE），落点不许进字幕带（LAYER-13 的 L3 呈现那一句、facts/DEVICES.md#F30）。",
+        "note": "L3 那一张已落（OverlayCard）：装完默认不开、由面板授予；窗口不抢焦点（NOT_FOCUSABLE），落点不许进字幕带（LAYER-13 的 L3 呈现那一句、facts/DEVICES.md#F30）。**这条只管我们这一种窗**（TYPE_APPLICATION_OVERLAY）：同一层还有无障碍那一路（TYPE_ACCESSIBILITY_OVERLAY）不需要这条授权——用户在同一台电视上实测过（F43）。所以「这条拿不到」不等于「这一层画不出来」（D98）；1.0 不走那一路。这一层现在不出的真正原因是落层没到 layering.overlay.fromTier（LAYER-15）。",
         "spec": [
           "LAYER-02",
           "LAYER-13",

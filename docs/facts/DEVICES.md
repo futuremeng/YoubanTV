@@ -857,3 +857,44 @@ adb -s <序列号> shell tail -3 /sdcard/Android/data/com.youban.tv/files/youban
 一句要留着的：这一句是**这台答不了题**的现值，不是「这台没题库所以什么都不提」。到期项还在（题确实没做完），
 只是这台不摆那个它做不到的「现在做吗」——`focused` 在这种机器上一律不站（`COMMIT-12`），
 落点仍是 `L1.5` 那一行常驻。真装上绑到这一档的内容包（`PACK-09` 那道门过了），这一句就换回原来那一句。
+
+## F43 · 这一台电视上「悬浮窗显示」不需要那条授权显示为已授予：另一条通路是无障碍（2026-11-11 用户实测）
+
+**观察**（来源：用户在这台 Konka Android TV 9652 / Android 9 上实装并实跑同类开源应用
+[StudyOnTV](https://github.com/chadyi/StudyOnTV)）：**悬浮窗正常显示，即使那条授权在界面上没显示为已授予**。
+这是别人家的应用在这台真机上的真实表现，不是我推的。
+
+**机制可对复核，不用猜**（都在 `../StudyOnTV` 里，路径行号可查）：
+
+- `app/native/app/src/main/java/com/studyontv/tv/WatchAccessibilityService.kt:24`——
+  无障碍服务连上时用 **`WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY`** 加那一个窗。
+- 另一路才是我们用的那种：`GateOverlay.kt:165` 用 `TYPE_APPLICATION_OVERLAY`（API<26 退 `TYPE_PHONE`），
+  并且先问 `Settings.canDrawOverlays`（同文件 `canDraw`）。
+- `TYPE_ACCESSIBILITY_OVERLAY` 要的是**无障碍**那一条授权，**不是悬浮窗那一条**。
+  所以「没显示授权还能显示」不是固件漏了，是**换了一种窗类型**。
+  顺带：它从 `onAccessibilityEvent` 的 `TYPE_WINDOW_STATE_CHANGED` 直接拿「现在前面是谁」，
+  并用这个系统常驻的服务当看门狗把被杀的管理服务拉回来（同文件 `onAccessibilityEvent` / `onServiceConnected` 那两段）。
+
+**和我们已经量过的那些不矛盾**（两条各自成立，别混）：
+
+- `F30`：**我们**那条授权为假时**我们**连窗都不加——那是 `TYPE_APPLICATION_OVERLAY` 配
+  `appops SYSTEM_ALERT_WINDOW`，这台机器上还带约 4 秒时限、覆盖安装会清掉。那条观察一个字不改。
+- 本条说的是：**「那条授权拿不到」≠「这一层画不出来」**。这两件以前在我脑子里划着等号，今天拆开。
+  来源登记：`source: manual`（用户实机观察）+ 外部项目代码可复核——按 `D42` 这条可以用，
+  但它**不能拿来抬我们那条 capability 的默认档**（那要我们自己在这台上量）。
+
+**这条改变了什么**：
+
+- **1.0 在这一台上不弹这一层的理由从此只剩一个**：**落层没到 L2**（`F12` 两台各 0/20 → `ambient` → L1，
+  `layering.overlay.fromTier: L2`）。我以前把「那条授权不可靠」当过理由之一——**那条理由收回**，
+  授权不是拦路的那一个。
+- `D94`（1.0 先做应用内常驻）**结论不改**，支持理由换一条：不是画不出来，是**画它就得要一条重权限**
+  （无障碍），而应用内那一角**一条都不要**。
+- **1.0 不索取无障碍**：那一路同时送来前台识别与看门狗两条便利，代价是一条能读窗口内容的重权限——
+  要走产品与隐私那一条（`D32`）说给家长听，不是工程捷径。见 `docs/DECISIONS.md#D98`。
+
+**还没量的一条**（不许顺手当成已量）：在这台上**不动 appops**（`default` 那一个值）时，
+我们自己的 `TYPE_APPLICATION_OVERLAY` 到底让不让画。`F30` 量的是显式 allow / 显式 deny 两端，
+中间那个值没量过。要是量出来「默认就让画」，那「装完默认不开」要说成「不主动索取，但系统默认让画」——
+这是设备事实，只有实测才知道。
+
