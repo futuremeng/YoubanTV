@@ -134,106 +134,136 @@ def tv_list_summary
   [out[/(\d+)\s*步判定/, 1]&.to_i, out[/(\d+)\s*步设备自检/, 1]&.to_i, out.strip]
 end
 
+# README 里那一行「数字：…」由这一道读（上面那张表给人读）。只解析那一行：
+# 原先扫散文（「跑出的数是 N 通过」「D1–DN 决策」），改一句说法就把门撞红，而数字本身没变。
+NUMBER_CLAIMS = [
+  ['夹具', /夹具\s*(\d+)\s*通过\s*(\d+)\s*失败\s*(\d+)\s*未支持/, :ints],
+  ['对齐', /对齐\s*(\d+)\s*case\s*×\s*(\d+)\s*字段/, :ints],
+  ['场景', /场景\s*(\d+)/, :int],
+  ['设备测试', /(\d+)\s*步判定\s*\+\s*(\d+)\s*道自检/, :ints],
+  ['面板', /面板\s*(\d+)\s*页/, :int],
+  ['夹具种类', /夹具种类\s+([A-Z][A-Z ]*?)；/, :list],
+  ['单测', /单测\s*(\d+)\s*个/, :int],
+  ['决策', /决策\s+D1[–-]D?(\d+)/, :int]
+].freeze
+
+def claims_from(readme)
+  line = readme[/^数字：.*$/]
+  return nil unless line
+
+  out = {}
+  missing = []
+  NUMBER_CLAIMS.each do |name, re, kind|
+    caps = line.scan(re).first
+    if caps.nil?
+      missing << name
+      next
+    end
+    caps = Array(caps)
+    out[name] = case kind
+                when :ints then caps.map(&:to_i)
+                when :int then caps.first.to_i
+                else caps.first.to_s.split(/\s+/)
+                end
+  end
+  [out, missing]
+end
+
 def check_numbers
   readme = read('README.md')
-  skipped = []
-
-  # 2a. 决策页最大的 D 号
-  max_d = read('docs/DECISIONS.md').scan(/^\|\s*D(\d+)\s*\|/).flatten.map(&:to_i).max
-  claim = readme[/D1[–-]D?(\d+) 决策/, 1]
-  if claim.nil?
-    fail! 'README 里找不到那句「D1–DN 决策」，这条没法核'
-  elsif claim.to_i != max_d
-    fail! "README 说 D1–#{claim}，docs/DECISIONS.md 里最大的号已是 D#{max_d}"
-  else
-    note "决策页：README 写的 D1–#{max_d} 与 DECISIONS 最大的号一致"
+  claims, missing = claims_from(readme)
+  if claims.nil?
+    fail! 'README 里没有那一行「数字：…」——这一道要靠它核数字。格式见 README「现在的真实数字」那节的第一行'
+    return
+  end
+  unless missing.empty?
+    fail! "README 那句「数字：…」里读不出这几项：#{missing.join('、')}（各项写法见 README 那一行）"
+    return
   end
 
-  # 2b. 分层策略的场景行数
+  skipped = []
+
+  # 夹具：通过 / 失败 / 未支持 三个数都要核（以前只核通过数，红着也能过这一关）
+  line = gate_line('FIXTURES_OUT', 'tmp/gate-fixtures.txt', /合计/) || ''
+  run = [line[/通过\s*(\d+)/, 1], line[/失败\s*(\d+)/, 1], line[/未支持\s*(\d+)/, 1]].map { |x| x && x.to_i }
+  if run.any?(&:nil?)
+    skipped << '夹具那三个数：没拿到本次 run-fixtures 的输出——经 make check 跑，或 FIXTURES_OUT=<那份输出> 再跑这一道'
+  elsif run != claims['夹具']
+    fail! "README 说夹具 #{claims['夹具'].join('/')}，这次跑出 #{run.join('/')}"
+  else
+    note "夹具：#{run[0]} 通过、#{run[1]} 失败、#{run[2]} 未支持，README 一致"
+  end
+
+  # 两个内核对齐
+  aline = gate_line('ALIGN_OUT', 'tmp/gate-align.txt', /内核对齐/) || ''
+  run_cases = aline[/(\d+)\s*个 case/, 1]&.to_i
+  run_fields = aline[/(\d+)\s*个字段/, 1]&.to_i
+  if run_cases.nil? || run_fields.nil?
+    skipped << '对齐的 case 与字段：没拿到 align-core 的输出——经 make check 跑，或 ALIGN_OUT=<那份输出> 再跑这一道'
+  elsif [run_cases, run_fields] != claims['对齐']
+    fail! "README 说对齐 #{claims['对齐'].join(' × ')}，align-core 现数是 #{run_cases} × #{run_fields}"
+  else
+    note "两个内核对齐：#{run_cases} 个 case × #{run_fields} 个字段，README 一致"
+  end
+
+  # 场景行数
   rows = read('docs/LAYERING.md').lines.count { |l| l.match?(/^\|\s*\d+\s*\|/) }
-  claim = readme[/(\d+) 个场景/, 1]
-  if claim.nil?
-    fail! 'README 里找不到那句「N 个场景」，这条没法核'
-  elsif claim.to_i != rows
-    fail! "README 说 #{claim} 个场景，docs/LAYERING.md 现数 #{rows} 行"
+  if rows != claims['场景']
+    fail! "README 说场景 #{claims['场景']}，docs/LAYERING.md 现数 #{rows} 行"
   else
     note "分层策略：#{rows} 个场景行，README 一致"
   end
 
-  # 2c. 设备清单的步数
+  # 设备清单步数
   steps, probes, raw = tv_list_summary
-  m = readme.match(/(\d+)\s*步判定\s*\+\s*(\d+)\s*道设备自检/)
   if steps.nil? || probes.nil?
     fail! "读不出设备清单的步数：#{raw}"
-  elsif m.nil?
-    fail! 'README 里找不到那句「N 步判定 + M 道设备自检」，这条没法核'
-  elsif m[1].to_i != steps || m[2].to_i != probes
-    fail! "README 说 #{m[1]} 步判定 + #{m[2]} 道设备自检，`ruby tools/check-tv-list.rb` 现数是 #{steps} + #{probes}"
+  elsif [steps, probes] != claims['设备测试']
+    fail! "README 说设备测试 #{claims['设备测试'].join(' + ')}，`ruby tools/check-tv-list.rb` 现数是 #{steps} + #{probes}"
   else
     note "设备清单：#{steps} 步判定 + #{probes} 道自检，README 一致"
   end
 
-  # 2d. 夹具断言条数（要 make check 刚跑过那一次的结果）
-  total = (gate_line('FIXTURES_OUT', 'tmp/gate-fixtures.txt', /合计/) || '')[/通过\s*(\d+)/, 1]&.to_i
-  claim = readme[/跑出的数是\s*(\d+)\s*通过/, 1]&.to_i
-  if total.nil?
-    skipped << '夹具条数：没拿到本次 run-fixtures 的输出——经 make check 跑，' \
-               '或 FIXTURES_OUT=<那份输出> 再跑这一道'
-  elsif claim.nil?
-    fail! 'README 里找不到那句「跑出的数是 N 通过」，这条没法核'
-  elsif claim != total
-    fail! "README 说 #{claim} 通过，夹具这次跑出 #{total} 通过"
+  # 面板页数
+  pages = JSON.parse(read('contract/contract.json')).dig('panel', 'pages').to_a.size
+  if pages != claims['面板']
+    fail! "README 说面板 #{claims['面板']} 页，契约 `panel.pages` 是 #{pages} 页"
   else
-    note "夹具：#{total} 条通过、0 失败、0 未支持，README 一致"
+    note "面板页数：#{pages}，README 一致"
   end
 
-  # 2e. 两个内核对齐的 case × 字段
-  line = gate_line('ALIGN_OUT', 'tmp/gate-align.txt', /内核对齐/)
-  cases = line ? line[/(\d+)\s*个 case/, 1]&.to_i : nil
-  fields = line ? line[/(\d+)\s*个字段/, 1]&.to_i : nil
-  m = readme.match(/(\d+)\s*个 case\s*×\s*(\d+)\s*个字段/)
-  if cases.nil?
-    skipped << '对齐的 case × 字段：没拿到 align-core 的输出——经 make check 跑，' \
-               '或 ALIGN_OUT=<那份输出> 再跑这一道'
-  elsif m.nil?
-    fail! 'README 里找不到那句「N 个 case × M 个字段」，这条没法核'
-  elsif m[1].to_i != cases || m[2].to_i != fields
-    fail! "README 说 #{m[1]} 个 case × #{m[2]} 个字段，align-core 现数是 #{cases} × #{fields}"
-  else
-    note "两个内核对齐：#{cases} 个 case × #{fields} 个字段，README 一致"
-  end
-
-  # 2f. 面板页数
-  pages = JSON.parse(read('contract/contract.json')).dig('panel', 'pages').size
-  claims = readme.scan(/面板\s*(\d+)\s*页/).flatten.uniq
-  bad = claims.reject { |n| n.to_i == pages }
-  if bad.empty? && !claims.empty?
-    note "面板页数：#{pages}，README 那 #{claims.size} 处引用一致"
-  elsif !bad.empty?
-    fail! "README 有 #{bad.size} 处说面板 #{bad.join('/')} 页，契约 `panel.pages` 是 #{pages} 页"
-  else
-    fail! 'README 里找不到「面板 N 页」这句，这条没法核'
-  end
-
-  # 2g. 夹具种类：README 那一行列出的必须就是 fixtures/ 里的那几份
+  # 夹具种类：仓里那几份 yaml 与 README 列的要一样
   families = Dir.children(File.join(ROOT, 'fixtures')).grep(/\.yaml\z/)
                 .reject { |f| f == 'vocab.yaml' }.map { |f| File.basename(f, '.yaml').upcase }.sort
-  row = readme.lines.find { |l| l.include?('决策表与行为夹具') }
-  if row.nil?
-    fail! 'README 里找不到「决策表与行为夹具」那一行，这条没法核'
+  if families != claims['夹具种类'].sort
+    fail! "夹具种类对不上：仓里 #{families.join(' ')}；README 列的 #{claims['夹具种类'].join(' ')}"
   else
-    listed = row.scan(/`([A-Z]+)`/).flatten.sort
-    missing = families - listed
-    extra = listed - families
-    if missing.any? || extra.any?
-      fail! "夹具种类对不上：仓里有但 README 没列 #{missing.join('/')}；" \
-            "README 列了但仓里没有 #{extra.join('/')}"
-    else
-      note "夹具种类：#{families.size} 份 yaml，README 列的就是这些"
-    end
+    note "夹具种类：#{families.size} 份 yaml，README 列的就是这些"
   end
 
-  skipped.each { |s| fail! "未核（跳过 ≠ 通过）：#{s}" }
+  # 决策页最大的号
+  max_d = read('docs/DECISIONS.md').scan(/^\|\s*D(\d+)\s*\|/).flatten.map(&:to_i).max
+  if max_d != claims['决策']
+    fail! "README 说 D1–#{claims['决策']}，docs/DECISIONS.md 里最大的号是 D#{max_d}"
+  else
+    note "决策页：最大的号 D#{max_d}，README 一致"
+  end
+
+  # 内核的纯逻辑单测个数：数 @Test，不数报呰里的通过行（没跑过也能吹一个数上去）。
+  # 这里用文件而不用 git ls-files：迁移中的工作树里那份测试文件可能还没入库，而个数说的是文件。
+  # core/src/test/ 不存在或一个 @Test 也没有 —— 下面直接红，不念成「0 个，README 一致」。
+  tests = Dir.glob(File.join(ROOT, 'core/src/test/**/*.kt'))
+            .select { |f| File.file?(f) }
+            .sum { |f| File.readlines(f).count { |l| l =~ /^\s*@Test\b/ } }
+  if tests.zero?
+    fail! 'core/src/test/ 下一个 @Test 也没有——README 就不能说有几个单测'
+  elsif tests != claims['单测']
+    fail! "README 说单测 #{claims['单测']} 个，core/src/test/ 里的 @Test 实际 #{tests} 个"
+  else
+    note "内核单测：#{tests} 个 @Test，README 一致"
+  end
+
+  skipped.each { |s| fail! "未核（跳过不等于通过）：#{s}" }
 end
 
 # ── 3. 单一来源不许有第二份入库副本 ─────────────────────────────────────────
