@@ -10,6 +10,7 @@
 #   · 内容包那道门（许可、验包、署名落点）              tools/check-packs.rb
 #   · 探针门槛那一条（F12 的样本数与降档口径）          tools/probe-gate.sh
 #   · 电视端设备测试清单的结构（引用不许自己写期望）    tools/check-tv-list.rb
+#   · 内核纯逻辑单测（JVM，Gradle）                        make test → :core:test
 #   · 文档新鲜度（链接、仓内路径、README 那句「现在的数字」）  tools/check-docs.rb
 # 顺序要记一句：`check-fixtures.sh` 只查夹具的**词汇与结构**，不跑断言。第一版只串了它，于是 805 条断言一条没跑，
 # 而 `make check` 是绿的——PANEL-01 那条自己红了一次才被看见（D93）。所以这一份里先跑 `run-fixtures.rb` 再跑词汇门。
@@ -22,7 +23,10 @@
 # 一条也跑不到。现在纯文本与纯 Ruby 那六道先跑，**最后**才编内核跑对齐——缺编译器只挡它自己那一道。
 # 编译器就位一条命令：make setup。真机那一道不在这里——它要连着设备：`sh tools/tv-install-1.0.sh --serial=<序列号>`（docs/install.md §2）。
 
-.PHONY: check setup core install clean
+.PHONY: check setup core test install clean
+
+# 纯逻辑单测跑在哪：一个 Gradle，不手搭 kotlinc（学 StudyOnTV）。
+GRADLE ?= $(HOME)/gradle-8.13/bin/gradle
 
 check:
 	@mkdir -p tmp
@@ -41,6 +45,8 @@ check:
 	@printf '%s\n' '── 内核编译 + 两个内核对齐（缺编译器就红在这一道，前面的已跑完）'
 	@sh tools/build-core.sh
 	@bash -o pipefail -c 'sh tools/check-fixtures.sh | tee tmp/gate-align.txt'
+	@printf '%s\n' '── 内核纯逻辑单测（JVM，不起 Android）'
+	@$(MAKE) --no-print-directory test
 	@printf '%s\n' '── 文档新鲜度'
 	@ruby tools/check-docs.rb
 	@printf '%s\n' 'make check：以上各项都过了。真机那一道：sh tools/tv-install-1.0.sh --serial=<序列号>'
@@ -52,11 +58,17 @@ setup:
 core:
 	@sh tools/build-core.sh
 
+# 纯逻辑单测：跑在 JVM 上，不装 Android、不起模拟器。Gradle 把依赖、测试发现、报告都管起来；
+# 缺 Gradle 只挡这一道，前面的门已跑完。带 tail 就要带 pipefail：管道尾的退出码是 tail 的（D100）。
+test:
+	@test -x $(GRADLE) || { echo '找不到 Gradle：$(GRADLE)（用 make test GRADLE=… 指到真路径，不要去掉这一道）'; exit 1; }
+	@bash -o pipefail -c 'JAVA_HOME=$${JAVA_HOME:-/opt/homebrew/opt/openjdk@17} $(GRADLE) --no-daemon --console=plain :core:test | tail -12'
+
 # 装机那一条（adb 那条走法）：docs/install.md §2。
 install:
 	@test -n "$(SERIAL)" || { echo '要 SERIAL=<序列号>，例如 make install SERIAL=192.168.1.44:5555'; exit 2; }
 	@sh tools/tv-install-1.0.sh --serial=$(SERIAL)
 
 clean:
-	@rm -rf core/build tmp/gate-*.txt /tmp/youban-build-*
+	@rm -rf core/build .gradle build tmp/gate-*.txt /tmp/youban-build-*
 	@printf '%s\n' '删掉的是构建产物与本次门的输出；contract/ 与夹具一份没动'

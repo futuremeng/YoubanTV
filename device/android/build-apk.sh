@@ -49,6 +49,14 @@ javac -source 8 -target 8 -encoding UTF-8 -bootclasspath "$jar" -cp "$core:$stdl
 # 所以 Kotlin 内核和 kotlin-stdlib 要跟界面同一份 dex 里——kotlinc 编内核，d8 一起 dex。
 [ -d "$core" ] || sh "$root/../../tools/build-core.sh"
 [ -f "$stdlib" ] || { echo "缺 kotlin-stdlib.jar：KOTLIN_STDLIB= 指一下（解压 kotlin-compiler-1.9.24.zip 就有）"; exit 1; }
+# 有人往同一个目录写了两份字节码，d8 只会说「Kernel is defined multiple times」，不说是谁写的。
+# Gradle 的 :core 已改写 core/build/gradle/（core/build.gradle.kts 里钉了一句），这里守住这一条。
+stray=$(find "$core" -mindepth 2 \( -name kotlin -o -name java -o -name tmp \) -type d -print -quit 2>/dev/null)
+if [ -n "$stray" ]; then
+  echo "$core 里混进了第二份字节码：${stray}（这一处只应装 tools/build-core.sh 扫平写的那一份）" >&2
+  echo '  Gradle 的产物在 core/build/gradle/。清掉混进来的那份：make clean，再重跑打包。' >&2
+  exit 1
+fi
 "$bt/d8" --lib "$jar" --min-api 19 --release --output "$work/apk" "$stdlib" \
   $(find "$work/obj" "$core" -name '*.class')
 # build-tools 里没有 zip 这个可执行文件（别把 $bt/zip 当工具用），用系统的。
