@@ -1,3 +1,9 @@
+<!-- repo-class:start -->
+> Repo class: B (public snapshot, read-only for outsiders). Measured 2026-11-29: public face is 15 commit(s) behind HEAD (last commit 2026-11-11). Nothing published shows current behaviour until the next push; do not judge behaviour from any published HEAD.
+> Faces: https://github.com/futuremeng/YoubanTV
+> Policy: jiulu-knowledge / Strategy / repo-split-convention.md
+<!-- repo-class:end -->
+
 <div align="center">
 
 # 有伴 · YoubanTV
