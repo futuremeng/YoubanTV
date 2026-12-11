@@ -1,3 +1,4 @@
+// SPEC: LAYER-13  spec/LAYER.md「内核输出的形状与落层只有一处」——CommitState 在设备侧的自算入口。
 package com.youban.core
 
 /**

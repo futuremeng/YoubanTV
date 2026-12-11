@@ -2,7 +2,7 @@
 # 文风棘轮门（docs/WRITING.md）。
 #
 # 为什么是棘轮而不是一刀切：这个仓现在有一千多处代称与过程独白，一次判红等于把门永远关着。
-# 学 StudyOnTV 的 design-lint：违规数**只准降不准升**，降了就把基线调小。
+# 学同类项目的 design-lint（上游是谁见 docs/PROVENANCE.md）：违规数**只准降不准升**，降了就把基线调小。
 #
 # 用法：
 #   ruby tools/check-prose.rb              # 核：升了就红

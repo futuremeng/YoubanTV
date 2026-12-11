@@ -1,3 +1,4 @@
+// SPEC: DAY-09  spec/DAY.md「计划模拟器与引擎同源」——同一份内核代码跑任务 JSON 的一次性入口。
 package com.youban.core
 
 /**

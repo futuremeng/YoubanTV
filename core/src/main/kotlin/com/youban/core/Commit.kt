@@ -1,3 +1,4 @@
+// SPEC: COMMIT-09  spec/COMMIT.md「状态必须可解释」——status / due 判定单点实现的 Kotlin 侧实现处。
 // 约定引擎：status / due / 落层的单点实现，与 model/commit.rb 同一套规则的两个实现（D42）。
 // 对齐不是靠注释：tools/align-core.rb 会把两边跑成同一批用例再逐条比对输出。
 // 能力与探针的结论由设备端（device/capability）传进来——内核不抄那张表（ARCHITECTURE §1、D45）。

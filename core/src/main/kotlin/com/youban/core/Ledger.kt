@@ -1,3 +1,4 @@
+// SPEC: DAY-04  spec/DAY.md「事件与投影」——事件账与当日投影的 Kotlin 侧实现处。
 // 事件账：只追加的事件流 + 从事件算出的当日投影。判定不在这里（见 Commit.kt）。
 // 与 model/ledger.rb 是同一套规则的两个实现，对齐由 tools/align-core.rb 逐条比对输出（D42）。
 package com.youban.core

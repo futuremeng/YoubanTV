@@ -1,3 +1,4 @@
+// SPEC: LAYER-13  spec/LAYER.md「形状与 tierFor 表定义在契约一处」——Kotlin 侧读同一份契约的机制。
 // 内核里唯一的 JSON 读写：内核不许依赖任何第三方库（M2 的依赖约束——只用 Kotlin 标准库与 JDK）。
 // 存在的理由只有一个：内核要和契约读同一份定义面（D42），不为通用性做优化。
 package com.youban.core

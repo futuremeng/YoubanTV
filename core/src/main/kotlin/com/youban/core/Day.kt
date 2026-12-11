@@ -1,3 +1,4 @@
+// SPEC: DAY-02  spec/DAY.md「当日状态由一处计算」——Kotlin 侧的当日方案实现处（判定在 Commit.kt）。
 // 当日方案：默认值表、四量取数、时段与生效组数。判定在 Commit.kt。
 // 表的内容与 model/day.rb 同一份含义；漂移会被 tools/align-core.rb 跑红，不靠注释保证（D42）。
 package com.youban.core
